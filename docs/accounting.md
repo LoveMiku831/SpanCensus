@@ -1,4 +1,12 @@
-# Token accounting in v0.1
+# Token accounting
+
+## Native session adapters
+
+The auto-detected Codex adapter selects `token_usage_record.usage` when available in a session, ignores mirrored events and tracks independent thread-counter movement after the first record. A nonzero starting balance can be inherited from another session. Earlier rollouts use `event_msg.token_count.info.last_token_usage`, skipping unchanged cumulative snapshots and inherited compaction snapshots. A missing last usage can be derived from consecutive complete counters. A mixed old/new session uses the native per-response series only.
+
+The Claude Code adapter keys fragments by message ID within each session and agent scope. It adds input, cache creation and cache reads as [specified by Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching). Conflicting figures for one message are rejected. The sum of distinct stream result summaries cross-checks per-message counts when present. Cumulative or overlapping result events may themselves produce a gap. A difference requires investigation and never changes the per-call ledger automatically.
+
+Native raw totals use the selected per-call series after normalization. Mirrored events and stream fragments do not contribute extra tokens. Native nodes use file-local IDs in recorded order. Tool nodes attach to the calling model when identified. Durations are unavailable. The adapter never follows referenced files.
 
 ## One ledger per trace
 

@@ -28,13 +28,16 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Exercise core with the standard library only
-        run: python -S -m spancensus examples/agent.jsonl --strict --max-tokens 6600
+        run: |
+          python -S -m spancensus examples/agent.jsonl --strict --max-tokens 6600
+          python -S -m spancensus examples/codex.jsonl --strict --max-tokens 11610
+          python -S -m spancensus examples/claude.jsonl --strict --max-tokens 2600
       - name: Install wheel and test dependencies
         run: python -m pip install ".[otel,dev]"
       - name: Check formatting and lint
         run: |
-          ruff format --check spancensus tests examples
-          ruff check spancensus tests examples
+          ruff format --check spancensus tests examples scripts
+          ruff check spancensus tests examples scripts
       - name: Run unit and SDK tests
         run: |
           python -c "from spancensus.otel import CensusExporter"

@@ -8,8 +8,8 @@ Use Python 3.11+ in a virtual environment.
 
 ```sh
 python -m pip install -e ".[otel,dev]"
-ruff format --check spancensus tests examples
-ruff check spancensus tests examples
+ruff format --check spancensus tests examples scripts
+ruff check spancensus tests examples scripts
 python -m unittest discover -s tests -v
 python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --names --html report.html --max-growth 600
 ```
@@ -30,4 +30,4 @@ For a reporting change, open the generated file offline. Test the Chinese switch
 
 CI runs on pushes to main, pull requests and a weekly schedule (Monday at 03:17 UTC) on Python 3.11–3.14. It installs the latest compatible OpenTelemetry SDK. For an upstream failure, rerun CI manually, reduce any incompatibility to a synthetic regression case, and verify it against the SDK before changing a rule. Test a built wheel outside the checkout before tagging a release.
 
-The next priorities are sanitized exports from independent instrumentations, a compatibility matrix based on those fixtures, and optional comparisons to independent provider usage records. Changes to how tokens are counted take precedence over extra visualization features.
+Check [recorded workload validation](docs/validation.md) when changing an adapter. Preserve the existing evidence when adding new validation results. Never check in a local rollout, a third-party recording, or its generated report.

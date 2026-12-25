@@ -32,6 +32,17 @@ Open `report.html` in your browser. Follow **Counted in gateway.chat** from the 
 
 All 600 additional tokens came from the input of `gateway.chat`. The three calls produced the same total output in both runs. The other 14,700 tokens are overlapping telemetry in this fixture. Removing those records does not lower a provider bill.
 
+## Read a Codex or Claude Code session
+
+Point the CLI at one local rollout or transcript. No agent configuration or live model access is required.
+
+```sh
+python -m spancensus examples/codex.jsonl --names --html codex.html
+python -m spancensus examples/claude.jsonl --strict --json
+```
+
+Replace the example with a file under `~/.codex/sessions` or `~/.claude/projects`. Use `--format codex`, `--format claude` or `--format otlp` to require a specific input type. Native IDs are replaced with file-local numbers. Only enable `--names` on trusted tool and model labels. [Results on recorded workloads](docs/validation.md)
+
 ## Use your own traces
 
 ```sh

@@ -40,6 +40,20 @@ def record():
 
 
 class CLITests(unittest.TestCase):
+    def test_auto_detect_native_session_and_reject_wrong_format(self):
+        path = str(EXAMPLES / "claude.jsonl")
+        code, out, _ = run(path, "--json", "--strict")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["session"]["duplicates"], 1)
+        self.assertEqual(run(path, "--format", "codex")[0], 2)
+
+    def test_stream_gap_blocks_budget(self):
+        data = Path(EXAMPLES / "claude.jsonl").read_text(encoding="utf8")
+        end = {"type": "result", "usage": {"input_tokens": 2400, "output_tokens": 201}}
+        code, out, _ = run("-", "--max-tokens", "9999", stdin=data + "\n" + json.dumps(end))
+        self.assertEqual(code, 1)
+        self.assertIn("Usage gap", out)
+
     def test_budgets_are_inclusive_and_independent(self):
         args = (CURRENT, "--baseline", BASE, "--strict")
         for option, limit in [

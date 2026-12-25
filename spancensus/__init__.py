@@ -2,5 +2,6 @@
 
 from .audit import audit
 from .ingest import Span, load_spans
+from .sessions import Run, load_run
 
-__all__ = ["Span", "audit", "load_spans"]
+__all__ = ["Run", "Span", "audit", "load_run", "load_spans"]

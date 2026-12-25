@@ -213,8 +213,8 @@ def _records(document: Any) -> Iterator[dict]:
             yield obj
 
 
-def load_spans(stream: TextIO, *, names: bool = False) -> list[Span]:
-    """Accept a document or JSON Lines, including collector file-export batches."""
+def documents(stream: TextIO) -> list[dict]:
+    """Decode an export once, before selecting the OTLP or session adapter."""
     data = stream.read().lstrip("\ufeff")
     try:
         documents = [json.loads(data)]
@@ -227,8 +227,12 @@ def load_spans(stream: TextIO, *, names: bool = False) -> list[Span]:
                 documents.append(json.loads(line))
             except json.JSONDecodeError:
                 raise ValueError(f"invalid JSON or JSONL near line {number}") from None
+    return [obj for doc in documents for obj in _objects(doc if isinstance(doc, list) else [doc])]
+
+
+def parse_export(objects: list[dict], *, names: bool = False) -> list[Span]:
     result = []
-    for document in documents:
+    for document in objects:
         for obj in _records(document):
             try:
                 result.append(parse_span(obj, names=names))
@@ -237,3 +241,8 @@ def load_spans(stream: TextIO, *, names: bool = False) -> list[Span]:
     if not result:
         raise ValueError("no spans in input")
     return result
+
+
+def load_spans(stream: TextIO, *, names: bool = False) -> list[Span]:
+    """Accept a document or JSON Lines, including collector file-export batches."""
+    return parse_export(documents(stream), names=names)

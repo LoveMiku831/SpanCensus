@@ -5,9 +5,11 @@ from collections.abc import Iterable
 from itertools import groupby
 
 from .ingest import INFERENCE, WRAPPERS, Span
+from .sessions import Run
 
 # Kept separate from rule IDs so CLI consumers can rely on short, stable identifiers.
 GUIDE = {
+    "usage_gap": "Independent totals disagree with the call records. Check for missing or partial stream events.",
     "counted": "A model call with a complete token pair. Equal amounts on separate calls are allowed.",
     "context": "A structural span. Follow its children to see the work performed.",
     "rollup": "The wrapper's input and output each match counted descendants. Sum the descendants once.",
@@ -224,6 +226,13 @@ def audit(spans: Iterable[Span], *, baseline: Iterable[Span] | None = None) -> d
     if not ordered:
         raise ValueError("no spans in input")
     traces = [_trace(group) for _, group in groupby(ordered, key=lambda s: s.trace_id)]
+    if isinstance(spans, Run):
+        for trace in traces:
+            if check := spans.checks.get(trace["id"]):
+                trace["verification"] = check
+                if check["input_gap"] or check["output_gap"]:
+                    trace["spans"][0]["issues"].append("usage_gap")
+                    trace["summary"] = _summary(trace["spans"])
     totals = _summary([span for trace in traces for span in trace["spans"]])
     if totals["raw"] > 2**53 - 1:
         raise ValueError("token sum exceeds the report's exact integer range")
@@ -235,6 +244,8 @@ def audit(spans: Iterable[Span], *, baseline: Iterable[Span] | None = None) -> d
         "delta": None,
         "changes": [],
     }
+    if isinstance(spans, Run) and spans.source != "otlp":
+        report["session"] = {"source": spans.source, **spans.stats}
     if baseline is not None:
         previous = audit(baseline)
         before = previous["summary"]

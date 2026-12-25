@@ -12,3 +12,5 @@ __pycache__/
 /report*.html
 *.jsonl
 !examples/agent.jsonl
+!examples/codex.jsonl
+!examples/claude.jsonl

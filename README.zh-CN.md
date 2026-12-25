@@ -28,6 +28,17 @@ python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --na
 
 新增的 600 token 全在 `gateway.chat` 的输入里。其余 14,700 token 是这份样本中重复统计的部分。纠正统计不会直接减少供应商账单。
 
+## 直接分析 Codex 和 Claude Code 日志
+
+```sh
+python -m spancensus examples/codex.jsonl --names --html codex.html
+python -m spancensus examples/claude.jsonl --strict --json
+```
+
+将示例路径替换为 `~/.codex/sessions` 或 `~/.claude/projects` 下的单份 JSONL。默认自动识别，也可以用 `--format codex`、`--format claude` 或 `--format otlp` 限制格式。会话原始 ID 会替换为文件内序号。只在可信日志上使用 `--names` 显示模型及工具名称。
+
+Codex 优先使用逐次响应记录。Claude Code 按消息 ID 合并分片，把未缓存输入、缓存读取和写入相加。发现流式汇总和逐次记录不符时，报告会显示差额并阻止严格检查通过。详见[实测结果和复现方法](docs/validation.md)。
+
 ## 接自己的数据
 
 在仓库根目录安装命令行，读取已有 OTLP JSON 导出、逐行 JSON 批次或简化节点列表。文件名换成 `-` 可以从标准输入读取。

@@ -28,6 +28,10 @@ def render_text(report: dict) -> str:
         f"Counted    input {totals['input']:,} / output {totals['output']:,}",
         f"Overlap    rollups {totals['rollup']:,} / responses {totals['response']:,} / redeliveries {totals['delivery']:,}",
     ]
+    if session := report.get("session"):
+        lines.append(
+            f"Session    {session['source']} / {session.get('tools', 0)} tools / {session.get('results', 0)} results / {session.get('compactions', 0)} compactions"
+        )
     if delta := report["delta"]:
         lines.append(
             "Change     "
@@ -43,6 +47,11 @@ def render_text(report: dict) -> str:
             )
     issues = set()
     for trace in report["traces"]:
+        check = trace.get("verification")
+        if check and (check["input_gap"] or check["output_gap"]):
+            lines.append(
+                f"Usage gap  {trace['id']} input {check['input_gap']:+,} / output {check['output_gap']:+,}"
+            )
         lines.extend(["", f"Trace {trace['id']}", "      Own    Subtree   Decision           Span"])
         for span in trace["spans"]:
             decision = span["decision"] + (f" +{span['copies']} dup" if span["copies"] else "")

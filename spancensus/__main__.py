@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 from .audit import audit
-from .ingest import load_spans
 from .report import render_html, render_text
+from .sessions import load_run
 
 
 def _limit(value: str) -> int:
@@ -16,18 +16,24 @@ def _limit(value: str) -> int:
     return int(value)
 
 
-def _load(path: str, names: bool):
+def _load(path: str, names: bool, source: str = "auto"):
     if path == "-":
-        return load_spans(sys.stdin, names=names)
+        return load_run(sys.stdin, names=names, source=source)
     with Path(path).open(encoding="utf-8-sig") as stream:
-        return load_spans(stream, names=names)
+        return load_run(stream, names=names, source=source)
 
 
 def _parser() -> argparse.ArgumentParser:
     cli = argparse.ArgumentParser(
-        prog="spancensus", description="Audit token usage in OTLP JSON or JSONL."
+        prog="spancensus", description="Audit OTLP traces, Codex sessions and Claude Code logs."
     )
     cli.add_argument("file", help="trace export, or - for stdin")
+    cli.add_argument(
+        "--format",
+        choices=("auto", "otlp", "codex", "claude"),
+        default="auto",
+        help="candidate format, default auto-detect",
+    )
     cli.add_argument("--baseline", metavar="FILE", help="compare totals with a second export")
     cli.add_argument(
         "--names", action="store_true", help="include span names (may contain sensitive text)"
@@ -80,7 +86,7 @@ def main(argv=None) -> int:
                 if path and path != "-" and cli.html.exists() and cli.html.samefile(path):
                     parser.error("HTML output must differ from the trace inputs")
         baseline = _load(cli.baseline, cli.names) if cli.baseline else None
-        report = audit(_load(cli.file, cli.names), baseline=baseline)
+        report = audit(_load(cli.file, cli.names, cli.format), baseline=baseline)
         failures = _gates(cli, report)
         report["failed_gates"] = failures
         if cli.html:
