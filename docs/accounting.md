@@ -1,5 +1,39 @@
 # Token accounting
 
+## Tool behavior
+
+A repeated result in a later context counts toward replay. A new tool invocation with a distinct ID can trigger a behavior check. One invocation contributes at most once, including when later requests contain a transformed version. Live captures, complete requests and native Codex / Claude Code records can supply evidence. OTLP usage alone and v0.4 captures lack argument equality information.
+
+Call `live.produced(id, content, name="Grep", arguments={"pattern": query}, is_error=False, parallel=False)` for each completion. Use the same tool ID when constructing messages. Set `is_error=True` for failed attempts and `parallel=True` for members of concurrent batches. Call `live.boundary()` to clear behavior history between tasks while still tracking context. Use a new tracker for each branch. A callback can react during execution.
+
+```python
+from spancensus import LiveTracker
+
+def handle(event):
+    observations = event.get("observations", []) if event["event"] == "request" else [event]
+    for item in observations:
+        if "loop" in item.get("alerts", []):
+            print("Check the agent stop condition")
+
+with LiveTracker(on_event=handle) as live:
+    for n in range(3):
+        live.produced(str(n), "No files found", name="Glob", arguments={"pattern": "*.missing"})
+```
+
+The callback sees a new loop once, when the third cycle completes. File replay coalesces further cycles and displays first and last tool spans. With only request snapshots, the first appearance of a new tool ID is the observation point. Supply matching call blocks for arguments. The detector treats multiple results first seen together as a possible parallel batch. Native adapters use invocation order, flag shared issuing model calls as batches and reset on observed boundaries. Hidden edits, omitted tools or unknown batch membership can affect classification.
+
+| Rule for `--fail-on` | Required evidence |
+|---|---|
+| `repeated-read` | Same full name and arguments, including range and scope, and same text as the last matching operation. JSON key order does not matter. A possible change of state in between creates a separate, informational `revisit`. |
+| `empty-search` | A recognized search with an explicit zero-result marker, such as `No files found`, `No matches found`, `[]` or a supported empty JSON result list. Blank output alone is insufficient. |
+| `repeated-empty-search` | The previous search with identical arguments was also empty. This is a subset of empty searches. |
+| `search-streak` | Three or more consecutive serial misses, even if queries change. One finding per streak. |
+| `loop` | At least three consecutive cycles with the same ordered operations and text outcomes. Shortest period 1–6 tools. A changing result breaks that match. |
+
+The detector recognizes a bounded [set of read, search and lookup tools](../spancensus/detect.py), including simple literal shell reads and searches. It never runs captured commands. Errors, writes, missing results, unknown tools and unsupported content break active runs. Parallel actions cannot form serial loops or miss streaks. Review coverage before interpreting zero findings. A selected gate exits 1 on a match, an open capture or no eligible calls for that rule. Partial coverage can still pass. `--strict` separately checks usage integrity.
+
+Schema 2 adds only local equality ordinals for arguments and outcomes, fixed categories, flags and rule names. The keyed fingerprints stay in memory. No arguments, results, URLs, original names or IDs enter the live log. Metadata and temporal patterns can still be sensitive. A gate identifies evidence worth inspecting. It cannot establish agent intent, wasted money or whether an individual search was necessary.
+
 ## Live capture
 
 `LiveTracker` represents a single ordered, client-managed conversation. Pass a fresh path for an exclusive-create JSONL file, `on_event=callback` for detached metadata dictionaries, or both. Each event is flushed before the synchronous callback runs. Use `with` to emit the end marker. A running or truncated capture is reviewable and fails strict checks. A partial final JSON line must finish writing before import. I/O, callback and validation exceptions propagate.
@@ -54,6 +88,8 @@ For Codex and Claude Code, a tool result enters the next recorded model input. A
 ### Units and coverage
 
 The default `bytes` method rounds each text block's UTF-8 byte length divided by four upward. Optional `o200k_base` counts standalone text with tiktoken. It is a reference encoding and can differ from a provider tokenizer. Neither includes tool schemas, message framing, or image tokens. Calls with unknown input size or a larger candidate tool payload than the input are excluded from attribution. These exclusions and partial blocks are reported explicitly. The `--max-replay` gate requires observed request snapshots without those coverage issues. Session-only estimates cannot authorize a pass. Only like-for-like evidence modes and encodings receive a replay delta.
+
+Live captures preserve observed text membership when usage has not arrived. Missing usage remains a review issue. If a known input is smaller than the measured text, the lifecycle still records presence and the token ledger excludes the inconsistent attribution.
 
 For a request with input I, cache reads C and repeated tool text R, the portion outside cache reads is between `max(0, R - C)` and `min(R, I - C)`. Compute this once per request over all repeated text together. Missing cache information widens the range to zero through R. Cache writes remain outside reads. Summed bounds are conditional on the selected text sizes and retention model.
 

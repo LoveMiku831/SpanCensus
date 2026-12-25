@@ -252,6 +252,12 @@ def audit(spans: Iterable[Span], *, baseline: Iterable[Span] | None = None) -> d
     if isinstance(spans, Run) and spans.source != "otlp":
         report["session"] = {"source": spans.source, **spans.stats}
         report["replay"] = summarize(spans.histories, spans.source, spans.encoding)
+        if spans.detection:
+            metrics = defaultdict(int)
+            for item in spans.detection.values():
+                for key, value in item["summary"].items():
+                    metrics[key] += value
+            report["detection"] = dict(summary=dict(metrics), traces=spans.detection)
     if baseline is not None:
         previous = audit(baseline)
         before = previous["summary"]

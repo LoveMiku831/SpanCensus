@@ -24,6 +24,8 @@ def _private_report(runs, target, encoding):
             new = f"{len(combined.histories) + 1:032x}"
             ids[old] = new
             combined.histories[new] = history
+            if old in run.detection:
+                combined.detection[new] = run.detection[old]
             if old in run.checks:
                 combined.checks[new] = run.checks[old]
         combined.spans.extend(replace(s, trace_id=ids[s.trace_id]) for s in run)
@@ -72,6 +74,7 @@ def codex(folder, before, encoding, target=None):
         counts["compactions"] += run.stats["compactions"]
         metrics = report["replay"]["summary"]
         counts.update(metrics)
+        counts.update({"patterns_" + k: v for k, v in report["detection"]["summary"].items()})
         counts["provider_input"] += stats["input"]
         counts["sessions_with_reuse"] += int(metrics["repeat_tokens"] > 0)
         for horizon in (1, 5, 10):

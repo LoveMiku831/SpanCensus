@@ -2,30 +2,44 @@
 
 [English](README.md) · [核对规则](docs/accounting.md) · [参与维护](CONTRIBUTING.md) · [GitHub Actions](https://github.com/LoveMiku831/SpanCensus/actions)
 
-**同一份工具结果，在后面的模型调用里又出现了多少次？**
+**模型再次看到了旧结果，还是 Agent 重新调用了工具？**
 
-SpanCensus 跟踪工具结果的重复输入，也能找出 OpenTelemetry 和 OpenInference 调用链中重复上报的用量。命令行默认只需 Python 3.11 及以上版本的标准库。
+SpanCensus 分别统计上下文复用、工具重复执行和遥测重复上报。它可以在不保存正文的情况下跟踪工具结果，检查 Codex、Claude Code 和完整请求，核对 OTLP 用量。命令行默认只需 Python 3.11 及以上版本的标准库。
 
-[下载交互演示](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.4.0/demo-0.4.0.html) · [真实数据验证](docs/validation.md)
+[下载交互演示](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.5.0/demo-0.5.0.html) · [真实数据验证](docs/validation.md)
 
-![跨调用的工具文本追踪和长度模拟](docs/replay.png)
+![循环、重复读取和零命中搜索的可点击证据](docs/detection.png)
+
+## 运行调用循环示例
+
+在仓库根目录执行以下命令。每次采集都需要一个新文件名。
+
+```sh
+python -m examples.live live.jsonl
+python -m spancensus live.jsonl --html report.html
+python -m spancensus live.jsonl --fail-on loop --fail-on repeated-empty-search
+```
+
+示例交替执行三轮 Read 和 Grep，最后一条命令按预期返回 1。报告中有 1 个循环、2 次重复读取和 3 次明确零命中，点击编号可以查看对应调用。单次零命中可能符合预期，只有主动选择的规则才影响门禁。
+
+[40 条公开轨迹](docs/validation.md#tool-behavior)中，18 对间隔后重读和 11 次零命中均与独立核对一致。中间可能发生状态变化的重读只提示复查。可按需启用 `--fail-on repeated-read`、`empty-search`、`repeated-empty-search`、`search-streak` 或 `loop`。详见[判断条件和覆盖范围](docs/accounting.md#tool-behavior)。
 
 ## 实时跟踪工具结果，正文不落盘
 
-在仓库根目录执行 `python -m examples.live live.jsonl`，文件名必须尚未使用。再运行 `python -m spancensus live.jsonl --strict --html report.html`，打开报告可以逐步点击查看结果何时生成、首次进入请求、重复出现、被改写、消失和重新出现。
+打开上面的报告可以逐步查看结果何时生成、首次进入请求、重复出现、被改写、消失和重新出现。工具完成时传入名称、参数和结果即可同步检测。
 
 ```python
 from spancensus import LiveTracker
 
 with LiveTracker("capture.jsonl") as live:
-    live.produced("call-1", "原文")
+    live.produced("call-1", "原文", name="Read", arguments={"file_path": "notes.txt"})
     ticket = live.request({"messages": [
         {"role": "tool", "tool_call_id": "call-1", "content": "摘要"}
     ]})
     live.finish(ticket, {"input_tokens": 50, "output_tokens": 6})
 ```
 
-接入时每条会话使用独立实例，传入实际发送的完整请求和最终用量。日志只保留本地编号、文本大小、相对时间、状态变化和用量等元数据。`--names` 也无法还原正文。详见 [HTTPX 钩子、实时回调和采集边界](docs/accounting.md#live-capture)及 [8 个真实请求的离线回放验证](docs/validation.md#live-transport-replay)。
+每条会话使用独立实例，传入实际发送的完整请求和最终用量。`LiveTracker(on_event=callback)` 支持只通过回调消费事件，`produced` 事件的 `alerts` 字段会立即给出命中规则。并行工具请传 `parallel=True`，任务切换时调用 `live.boundary()`。日志仅保留本地编号、分类、相对时间、大小、状态、检测结果和用量等元数据，仍需妥善保管。详见 [HTTPX 钩子和采集边界](docs/accounting.md#live-capture)及 [8 个真实请求的离线验证](docs/validation.md#live-transport-replay)。
 
 ## 查看工具结果的重复输入
 

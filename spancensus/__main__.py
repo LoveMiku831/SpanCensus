@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .audit import audit
+from .detect import RULES
 from .report import render_html, render_text
 from .sessions import load_run
 
@@ -56,6 +57,13 @@ def _parser() -> argparse.ArgumentParser:
         metavar="N",
         help="cap repeated tool text tokens in complete request snapshots",
     )
+    cli.add_argument(
+        "--fail-on",
+        action="append",
+        choices=[r.replace("_", "-") for r in RULES],
+        default=[],
+        help="fail on a tool pattern, repeat to select more than one",
+    )
     cli.add_argument("--max-tokens", type=_limit, metavar="N", help="maximum counted tokens")
     cli.add_argument("--max-overlap", type=_limit, metavar="N", help="maximum duplicate tokens")
     cli.add_argument(
@@ -85,6 +93,22 @@ def _gates(cli, report):
             failures.append("replay limit requires complete text coverage")
         elif amounts["repeat_tokens"] > cli.max_replay:
             failures.append(f"replayed tool tokens {amounts['repeat_tokens']} > {cli.max_replay}")
+    for option in dict.fromkeys(cli.fail_on):
+        rule = option.replace("-", "_")
+        metrics = report.get("detection", {}).get("summary", {})
+        eligible = {
+            "repeated_read": "read",
+            "empty_search": "search",
+            "repeated_empty_search": "search",
+            "search_streak": "serial_search",
+            "loop": "serial",
+        }[rule]
+        if not metrics.get(eligible):
+            failures.append(f"{option} requires eligible completed tools")
+        elif metrics[rule]:
+            failures.append(f"{option} detected {metrics[rule]} time(s)")
+    if cli.fail_on and report.get("session", {}).get("open_capture"):
+        failures.append("tool detection requires a closed capture")
     if cli.strict or any(
         n is not None for n in (cli.max_growth, cli.max_tokens, cli.max_overlap, cli.max_replay)
     ):

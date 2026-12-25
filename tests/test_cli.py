@@ -40,6 +40,29 @@ def record():
 
 
 class CLITests(unittest.TestCase):
+    def test_opt_in_behavior_gates_and_missing_evidence(self):
+        from spancensus import LiveTracker
+
+        events = []
+        with LiveTracker(on_event=events.append) as live:
+            for i in range(3):
+                live.produced(str(i), "No files found", name="Glob", arguments={"pattern": "test"})
+        data = json.dumps(events)
+        self.assertEqual(run("-", stdin=data)[0], 0)
+        for rule in ("empty-search", "repeated-empty-search", "search-streak", "loop"):
+            code, out, err = run("-", "--fail-on", rule, stdin=data)
+            self.assertEqual(code, 1)
+            self.assertIn("period 1 x 3 cycles", out)
+            self.assertIn("detected", err)
+        self.assertIn("requires eligible", run("-", "--fail-on", "repeated-read", stdin=data)[2])
+        self.assertEqual(run(CURRENT, "--fail-on", "loop")[0], 1)
+        self.assertEqual(
+            run("-", "--fail-on", "loop", stdin=json.dumps(events[:3] + [events[-1] | {"seq": 3}]))[
+                0
+            ],
+            0,
+        )
+
     def test_live_capture_requires_end_and_recorded_usage_for_gates(self):
         from spancensus import LiveTracker
 

@@ -33,6 +33,7 @@ jobs:
           python -S -m spancensus examples/codex.jsonl --strict --max-tokens 11610
           python -S -m spancensus examples/claude.jsonl --strict --max-tokens 2600
           python -S -m spancensus examples/requests.jsonl --max-replay 3023
+          python -S -m scripts.validate_live --local-tools
       - name: Install wheel and test dependencies
         run: python -m pip install ".[otel,dev,tokenizer,httpx]"
       - name: Check formatting and lint
@@ -55,3 +56,7 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/live.py" live.jsonl
           spancensus live.jsonl --format live --strict --html live.html
           grep -q '"lifecycle"' live.html
+          status=0
+          spancensus live.jsonl --fail-on loop --json > loop.json || status=$?
+          test "$status" = 1
+          python -c "import json; d=json.load(open('loop.json')); assert d['detection']['summary']['loop']==1 and d['failed_gates']"

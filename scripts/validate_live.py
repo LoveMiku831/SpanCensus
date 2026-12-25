@@ -1,4 +1,4 @@
-"""Cross-check real request bodies at the HTTPX boundary. No outbound network calls."""
+"""Cross-check captures offline or opt in to fetching pinned public tool recordings."""
 
 import argparse
 import io
@@ -121,14 +121,173 @@ def check_wire(path, encoding):
     return counts
 
 
+_TOOLS = "https://raw.githubusercontent.com/taqu/ast-tool/089bfb4f7b90fcda59f0ea8a1afeb554cf678b33/experimental/traces_noskill"
+_CLAUDE = "https://raw.githubusercontent.com/MadAppGang/claude-code/6097ad4643f23b7645a9c99c329887b623b32e57/autotest/subagents/results/run-20260209-174657/explore-01/run1-transcript.jsonl"
+
+
+def _get(url):
+    import time
+    from urllib.request import urlopen
+
+    for retry in range(3):
+        try:
+            with urlopen(url, timeout=18) as stream:
+                return [json.loads(line) for line in stream if line.strip()]
+        except OSError:
+            if retry == 2:
+                raise
+            time.sleep(retry + 1)
+
+
+def _samples():
+    from concurrent.futures import ThreadPoolExecutor
+
+    files = [f"{_TOOLS}/level{level}-{i:03}.jsonl" for level in range(1, 6) for i in range(1, 9)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for records in pool.map(_get, files):
+            yield [r for r in records if r["event"] == "tool_call"]
+
+
+def check_public():
+    """Compare to direct, unhashed structured tool pairs from pinned recorded tasks."""
+    totals = Counter(mismatch=0)
+    for rows in _samples():
+        events = []
+        misses = []
+        pairs = []
+        last_read = {}
+        with LiveTracker(on_event=events.append) as live:
+            for position, row in enumerate(rows, 1):
+                name, args, out = row["tool"], row["input"], row["output"]
+                if row["sequence"] != position:
+                    raise ValueError("unexpected order")
+                if row["success"] and name == "Read":
+                    key = json.dumps(args, sort_keys=True)
+                    previous = last_read.get(key)
+                    if previous and previous[1] == out:
+                        pairs.append((previous[0], position))
+                    last_read[key] = (position, out)
+                if (
+                    row["success"]
+                    and name in ("Glob", "Grep")
+                    and out in ("No matches found", "No files found")
+                ):
+                    misses.append(position)
+                # These are recorded intervals, not reconstructed model batches.
+                overlap = any(
+                    other is not row
+                    and other["started_at"] < row["ended_at"]
+                    and row["started_at"] < other["ended_at"]
+                    for other in rows
+                )
+                live.produced(
+                    str(position),
+                    out,
+                    name=name,
+                    arguments=args,
+                    is_error=not row["success"],
+                    parallel=overlap,
+                )
+        report = audit(load_run(io.StringIO(json.dumps(events))))
+        findings = next(iter(report["detection"]["traces"].values()))["findings"]
+        # Tool-only captures have a root span at ordinal 1, then tools in record order.
+        actual_pairs = [
+            (int(f["previous"], 16) - 1, int(f["tool"], 16) - 1)
+            for f in findings
+            if f["kind"] in ("repeated_read", "revisit")
+        ]
+        actual_misses = [int(f["tool"], 16) - 1 for f in findings if f["kind"] == "empty_search"]
+        totals.update(report["detection"]["summary"])
+        totals["recordings"] += 1
+        totals["calls"] += len(rows)
+        totals["direct_read_pairs"] += len(pairs)
+        totals["direct_empty"] += len(misses)
+        totals["mismatch"] += int(actual_pairs != pairs or actual_misses != misses)
+    # Separate Claude stream using the native session adapter.
+    stream = _get(_CLAUDE)
+    claude = audit(load_run(io.StringIO(json.dumps(stream)), source="claude"))
+    summary = claude["detection"]["summary"]
+    totals["claude_grep"] = summary["search"]
+    totals["claude_empty"] = summary["empty_search"]
+    totals["mismatch"] += int(summary["search"] != 4 or summary["empty_search"] != 2)
+    return totals
+
+
+def check_local():
+    """Execute controlled reads and exact-string searches on the checkout, without a model."""
+    events = []
+    path = Path(__file__).resolve().parents[1] / "LICENSE"
+    query = "SPANCENSUS_INTENTIONAL_MISS_917"
+    with LiveTracker(on_event=events.append) as live:
+        for i in range(4):
+            text = path.read_text(encoding="utf-8")
+            live.produced(f"read-{i}", text, name="Read", arguments={"file_path": str(path)})
+            hits = [line for line in path.read_text(encoding="utf-8").splitlines() if query in line]
+            if hits:
+                raise ValueError("expected an absent term")
+            live.produced(
+                f"grep-{i}",
+                json.dumps(hits),
+                name="Grep",
+                arguments={"pattern": query, "path": str(path)},
+            )
+        live.boundary()
+        for i, term in enumerate(("License", "Copyright", "permission")):
+            hits = [
+                line
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if term.casefold() in line.casefold()
+            ]
+            if not hits:
+                raise ValueError("control query unexpectedly empty")
+            live.produced(
+                f"hit-{i}",
+                json.dumps(hits),
+                name="Grep",
+                arguments={"pattern": term, "path": str(path)},
+            )
+    raw = json.dumps(events)
+    analysis = audit(load_run(io.StringIO(raw)))["detection"]
+    cycles = [f for f in next(iter(analysis["traces"].values()))["findings"] if f["kind"] == "loop"]
+    metrics = analysis["summary"]
+    return dict(
+        **metrics,
+        mismatch=int(
+            metrics["repeated_read"] != 3
+            or metrics["empty_search"] != 4
+            or metrics["repeated_empty_search"] != 3
+            or [(f["period"], f["cycles"]) for f in cycles] != [(2, 4)]
+            or [e["seq"] for e in events if "loop" in e.get("alerts", [])] != [6]
+            or query in raw
+            or json.dumps(str(path))[1:-1] in raw
+        ),
+    )
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--wire", type=Path, required=True)
+    cli.add_argument("--wire", type=Path)
+    cli.add_argument(
+        "--public-tools",
+        action="store_true",
+        help="fetch pinned public GitHub transcripts for in-memory comparison",
+    )
+    cli.add_argument(
+        "--local-tools", action="store_true", help="exercise actual reads and searches"
+    )
     cli.add_argument("--tokenizer", choices=["bytes", "o200k_base"], default="bytes")
     args = cli.parse_args()
-    result = check_wire(args.wire, args.tokenizer)
-    print(json.dumps(result, indent=2))
-    return int(bool(result["mismatch"] or result["leaks"]))
+    results = {}
+    if args.wire:
+        results["wire"] = check_wire(args.wire, args.tokenizer)
+    if args.local_tools:
+        results["controlled"] = check_local()
+    if args.public_tools:
+        results["public"] = check_public()
+    if not results:
+        cli.error("select at least one check")
+    print(json.dumps(results, indent=2))
+    return int(any(r["mismatch"] or r.get("leaks") for r in results.values()))
 
 
 if __name__ == "__main__":

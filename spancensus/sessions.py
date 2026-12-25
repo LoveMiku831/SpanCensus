@@ -7,6 +7,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import TextIO
 
+from .detect import Detector, Signals
 from .ingest import Span, _number, documents, parse_export
 from .replay import Replay, _identity, _wire_items
 
@@ -19,6 +20,7 @@ class Run:
     checks: dict[str, dict] = field(default_factory=dict)
     encoding: str = "bytes"
     histories: dict[str, dict] = field(default_factory=dict)
+    detection: dict[str, dict] = field(default_factory=dict)
 
     def __iter__(self) -> Iterator[Span]:
         return iter(self.spans)
@@ -81,6 +83,10 @@ class _Session:
         self.trace = f"{index:032x}"
         self.nodes = []
         self.tools = {}
+        self.signals = Signals()
+        self.actions = {}
+        self.batches = Counter()
+        self.epoch = 0
         self.calls = {}
         mode = {"requests": "observed", "live": "live"}.get(run.source, "inferred")
         self.history = Replay(mode, run.encoding)
@@ -119,7 +125,7 @@ class _Session:
             self.calls[identity] = key, values
         return key
 
-    def tool(self, identity, name, parent):
+    def tool(self, identity, name, parent, arguments=None, *, batch=None):
         if identity and identity in self.tools:
             return
         label = _label(name, "execute_tool") if self.names else "execute_tool"
@@ -127,14 +133,47 @@ class _Session:
         if identity:
             self.tools[identity] = key
         self.run.stats["tools"] += 1
+        if self.run.source != "live":
+            group = parent or batch or key
+            self.batches[group] += 1
+            self.actions[key] = (self.epoch, group, self.signals.describe(name, arguments), None)
 
-    def result(self, identity, content):
+    def result(self, identity, content, error=False):
         if not identity or identity not in self.tools:
             self.tool(identity, None, None)
             self.run.stats["unlinked_results"] += 1
         self.run.stats["results"] += 1
         key = self.tools.get(identity, self.nodes[-1].span_id)
         self.history.result(key, self.nodes[int(key, 16) - 1].name, content)
+        epoch, batch, description, signal = self.actions[key]
+        # Later snapshots can retain or rewrite an output without re-executing the tool.
+        if signal is None:
+            self.actions[key] = (
+                epoch,
+                batch,
+                description,
+                self.signals.measure(description, content, error),
+            )
+
+    def boundary(self):
+        self.history.boundary()
+        self.epoch += 1
+
+    def commit(self):
+        self.run.spans.extend(self.nodes)
+        self.run.histories[self.trace] = self.history.export()
+        detector = Detector()
+        epoch = 0
+        # Invocation order is stable even if concurrent tools finish in reverse order.
+        for key, (current, batch, _, signal) in self.actions.items():
+            if current != epoch:
+                detector.boundary()
+                epoch = current
+            if signal is None:
+                signal = self.signals.measure(("other", 0), None)
+            signal["parallel"] = self.batches[batch] > 1
+            detector.observe(key, signal)
+        self.run.detection[self.trace] = detector.export()
 
     def check(self, expected, *, skip_first=False):
         """Independently reported totals are checks, never new inference spans."""
@@ -160,8 +199,8 @@ def _codex(session: _Session, records: list[dict]):
     inherited = None
 
     def attach(owner):
-        for identity, label in pending:
-            session.tool(identity, label, owner)
+        for identity, label, args in pending:
+            session.tool(identity, label, owner, args, batch=("pending", len(session.calls)))
         pending.clear()
 
     for row in records:
@@ -171,21 +210,23 @@ def _codex(session: _Session, records: list[dict]):
         if kind == "turn_context":
             model = p.get("model")
         elif kind == "compacted":
-            session.history.boundary()
+            session.boundary()
             early.clear()
             stats["compactions"] += 1
             last = _map(p.get("latest_token_usage_record") or {})
             inherited = last.get("thread_token_usage")
             attach(None)
         elif kind == "response_item" and sub in ("function_call", "custom_tool_call"):
-            pending.append((_key(p.get("call_id")), p.get("name")))
+            pending.append(
+                (_key(p.get("call_id")), p.get("name"), p.get("arguments", p.get("input")))
+            )
         elif kind == "response_item" and sub in ("function_call_output", "custom_tool_call_output"):
             identity = _key(p.get("call_id"))
             # Legacy token_count events may follow the tool result of the issuing call.
-            if identity and any(k == identity for k, _ in pending):
-                early.append((identity, p.get("output")))
+            if identity and any(k == identity for k, _, _ in pending):
+                early.append((identity, p.get("output"), p.get("is_error")))
             else:
-                session.result(identity, p.get("output"))
+                session.result(identity, p.get("output"), p.get("is_error"))
         elif kind == "token_usage_record":
             identity = _key(p.get("response_id"))
             usage = _map(p.get("usage") or {})
@@ -232,25 +273,26 @@ def _codex(session: _Session, records: list[dict]):
             previous = current
             attach(owner)
         elif kind == "response_item" and sub == "compaction":
-            session.history.boundary()
+            session.boundary()
             early.clear()
         elif kind == "event_msg" and sub in (
             "turn_aborted",
             "thread_rollback",
             "context_compacted",
         ):
-            session.history.boundary()
+            session.boundary()
             early.clear()
             attach(None)
         elif kind == "event_msg" and sub == "task_complete":
             attach(None)
+            session.epoch += 1
         if not pending and early:
-            for identity, content in early:
-                session.result(identity, content)
+            for identity, content, error in early:
+                session.result(identity, content, error)
             early.clear()
     attach(None)
-    for identity, content in early:
-        session.result(identity, content)
+    for identity, content, error in early:
+        session.result(identity, content, error)
     if native and comparable and first is not None:
         session.check([a - b for a, b in zip(previous, first, strict=True)], skip_first=True)
 
@@ -278,11 +320,11 @@ def _claude(session: _Session, records: list[dict]):
             "isCompactSummary"
         ):
             session.run.stats["compactions"] += 1
-            session.history.boundary()
+            session.boundary()
         if kind not in {"assistant", "user"}:
             continue
         if previous_uuid and "parentUuid" in row and row["parentUuid"] != previous_uuid:
-            session.history.boundary()
+            session.boundary()
         previous_uuid = row.get("uuid")
         message = _map(row.get("message"))
         owner = None
@@ -293,13 +335,19 @@ def _claude(session: _Session, records: list[dict]):
             owner = session.call(identity, _map(message.get("usage") or {}), message.get("model"))
         content = message.get("content")
         if not isinstance(content, list):
+            if kind == "user":
+                session.epoch += 1
             continue
+        if kind == "user" and any(isinstance(i, dict) and i.get("type") == "text" for i in content):
+            session.epoch += 1
         for item in content:
             block = _map(item)
             if kind == "assistant" and block.get("type") == "tool_use":
-                session.tool(_key(block.get("id")), block.get("name"), owner)
+                session.tool(_key(block.get("id")), block.get("name"), owner, block.get("input"))
             if kind == "user" and block.get("type") == "tool_result":
-                session.result(_key(block.get("tool_use_id")), block.get("content"))
+                session.result(
+                    _key(block.get("tool_use_id")), block.get("content"), block.get("is_error")
+                )
     if totals:
         session.check([sum(pair[i] for pair in totals) for i in (0, 1)])
 
@@ -362,16 +410,17 @@ def load_requests(records: Iterable[dict], *, names: bool = False, encoding: str
             session.run.stats["duplicates"] += 1
             continue
         seen[key] = digest
-        for tool, label, content in _wire_items(row.get("messages", row.get("input"))):
-            session.tool(tool, label, None)
-            session.result(tool, content)
+        for tool, label, content, arguments, error in _wire_items(
+            row.get("messages", row.get("input"))
+        ):
+            session.tool(tool, label, None, arguments, batch=("snapshot", len(session.calls)))
+            session.result(tool, content, error)
         usage, dialect = _normalize_usage(row.get("usage"))
         session.call(row["request_id"], usage, row.get("model"), dialect=dialect)
     if not sessions:
         raise ValueError("empty snapshot stream")
     for session in sessions.values():
-        run.spans.extend(session.nodes)
-        run.histories[session.trace] = session.history.export()
+        session.commit()
     return run
 
 
@@ -444,8 +493,7 @@ def load_run(
         else:
             _claude(session, rows)
         if len(session.nodes) > 1:
-            run.spans.extend(session.nodes)
-            run.histories[session.trace] = session.history.export()
+            session.commit()
     if not run.spans:
         raise ValueError("session contains no model calls or tools")
     return run

@@ -218,6 +218,7 @@ def _wire_items(messages):
     if not isinstance(messages, list) or not messages:
         raise ValueError("each request needs a complete messages or input array")
     names = {}
+    arguments = {}
     for msg in messages:
         if not isinstance(msg, dict):
             raise ValueError("invalid request message")
@@ -232,24 +233,48 @@ def _wire_items(messages):
         for call in calls:
             if not isinstance(call, dict) or not isinstance(call.get("function"), dict):
                 raise ValueError("invalid tool call")
-            names[_identity(call.get("id"))] = call["function"].get("name")
+            key = _identity(call.get("id"))
+            names[key] = call["function"].get("name")
+            arguments[key] = call["function"].get("arguments")
         if msg.get("role") == "tool":
             key = _identity(msg.get("tool_call_id"))
-            yield key, msg.get("name") or names.get(key), blocks
+            yield (
+                key,
+                msg.get("name") or names.get(key),
+                blocks,
+                arguments.get(key),
+                msg.get("is_error"),
+            )
         elif msg.get("type") == "function_call":
-            names[_identity(msg.get("call_id"))] = msg.get("name")
+            key = _identity(msg.get("call_id"))
+            names[key] = msg.get("name")
+            arguments[key] = msg.get("arguments")
         elif msg.get("type") == "function_call_output":
             key = _identity(msg.get("call_id"))
-            yield key, names.get(key), msg.get("output")
+            yield (
+                key,
+                names.get(key),
+                msg.get("output"),
+                arguments.get(key),
+                msg.get("status") in ("failed", "incomplete"),
+            )
         elif isinstance(blocks, list):
             for block in blocks:
                 if not isinstance(block, dict):
                     raise ValueError("invalid request block")
                 if block.get("type") == "tool_use":
-                    names[_identity(block.get("id"))] = block.get("name")
+                    key = _identity(block.get("id"))
+                    names[key] = block.get("name")
+                    arguments[key] = block.get("input")
                 elif block.get("type") == "tool_result":
                     key = _identity(block.get("tool_use_id"))
-                    yield key, names.get(key), block.get("content")
+                    yield (
+                        key,
+                        names.get(key),
+                        block.get("content"),
+                        arguments.get(key),
+                        block.get("is_error"),
+                    )
 
 
 def _identity(key):

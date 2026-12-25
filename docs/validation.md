@@ -83,3 +83,28 @@ Run `python -m scripts.validate_live --wire /path/to/recording.yaml --tokenizer 
 | First / repeated text, bytes estimate | 92 / 83 | 92 / 83 |
 
 All eight transport checks passed. No mismatch in per-request order, versions, text sizes or input counts. No recorded tool ID or result string of at least eight characters matched the serialized events. Unit tests separately plant canaries in IDs, headers, messages, tool outputs and usage, then check JSONL, reports and callbacks. These checks cover this fixture and the tested fields. The cassette cannot establish original tool completion times, unseen outputs or live network delivery.
+
+## Tool behavior
+
+### Recorded calls
+
+Run `python -m scripts.validate_live --public-tools` from a checkout. This opt-in check downloads pinned public recordings directly into memory. It skips no numbered task in the [AST tool experiment](https://github.com/taqu/ast-tool/tree/089bfb4f7b90fcda59f0ea8a1afeb554cf678b33/experimental/traces_noskill) from level 1 through 5, cases 001 through 008. It reads recorded tool invocations and never executes their commands.
+
+| Observation | Direct comparison | SpanCensus |
+|---|---:|---:|
+| Tool events in 40 traces | 521 | 521 |
+| Same Read arguments and identical return text as the prior read of that target | 18 pairs | 18 revisits, 0 uninterrupted repeats |
+| Grep or Glob with an explicit empty marker | 11 | 11 |
+| [Separate Claude Code recording](https://github.com/MadAppGang/claude-code/blob/6097ad4643f23b7645a9c99c329887b623b32e57/autotest/subagents/results/run-20260209-174657/explore-01/run1-transcript.jsonl) | 4 Grep calls, 2 explicit misses | 4 searches, 2 misses |
+
+The direct scan compares full structured arguments and strings in memory. The live path uses only equality ordinals on re-import. All individual read-pair and miss positions matched in the 40 traces. The 18 matches crossed other operations that could change state, including delegation. They are visible for review and do not trip the repeated-read gate.
+
+The 521 calls comprised 314 recognized reads, 62 searches, 143 unclassified operations and two errors. Recorded intervals overlap for 319 calls, leaving 119 eligible serial operations. No stable loop was flagged here. These data do not establish loop recall, general precision, or that any miss was avoidable. The recordings support tool behavior checks only. No provider usage or request lifecycle was invented.
+
+A separate local regression used the earlier cutoff on the then-available files. 62 qualifying Codex sessions contained 3,182 model records with zero ledger mismatches. Only two of 2,059 unique tool invocations were eligible. Most were opaque wrappers or arbitrary code. No conclusion about wasted calls can be drawn from that coverage. This changing local sample is separate from the earlier 63-session study.
+
+### Controlled positive and negative checks
+
+Run `python -m scripts.validate_live --local-tools`. This offline check performs four real reads of the repository license alternating with four searches for an absent literal. It then starts a new task with three successful queries. The expected behavior is three repeated reads, four misses including three repeated misses, and one period-two loop. The callback first reported that loop on call six. The final report contained four cycles and no second loop. This is a deliberately constructed sequence of real file operations. No inference calls were made.
+
+The CI suite runs the local control and checks the installed wheel's failure mode against the synthetic demonstration. Public downloads are opt-in. Neither the original recordings nor local reports are release assets.

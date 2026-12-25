@@ -860,6 +860,58 @@
           scroll-margin: 12px;
         }
       }
+      .patternTabs {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 14px;
+      }
+      .patternTabs button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        background: #f6f7fb;
+        border: 1px solid #e7e9f2;
+        border-radius: 8px;
+        padding: 7px 11px;
+        color: #44526e;
+      }
+      .patternTabs button:hover {
+        border-color: #7658ec;
+      }
+      .patternTabs button[aria-pressed="true"] {
+        background: #6044cb;
+        color: white;
+        border-color: #6044cb;
+      }
+      .patternTabs b {
+        font: 600 14px var(--mono);
+      }
+      .diagnostic .hint {
+        font-size: 12px;
+        color: #596780;
+        line-height: 1.5;
+        flex: 1 1 240px;
+      }
+      .diagnostic strong {
+        width: 182px;
+        font-size: 13px;
+      }
+      .diagnostic .pointers {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+        min-width: 144px;
+      }
+      .diagnostic .flag {
+        color: #995608;
+      }
+      #behavior .events:empty {
+        margin: 0;
+      }
       .evidence {
         margin-top: 20px;
         padding: 18px 20px;
@@ -1162,6 +1214,7 @@
     </header>
     <main class="wrap">
       <section id="overview"></section>
+      <section class="card evidence" id="behavior" hidden></section>
       <section class="replaybox" id="replay" hidden></section>
       <section class="card evidence" id="lifetime" hidden></section>
       <div class="grid">
@@ -1349,6 +1402,91 @@
       }
       let pageStart = 0,
         limit = 128;
+      function behaviorView(data) {
+        const panel = $("behavior");
+        if (!data) {
+          panel.hidden = true;
+          return;
+        }
+        const m = data.summary,
+          examined = m.read + m.search + m.lookup,
+          total = examined + m.other + m.error;
+        panel.hidden = !total;
+        if (!total) return;
+        const labels = {
+          all: tr("All", "全部"),
+          loop: tr("Loop", "调用循环"),
+          search_streak: tr("Miss streak", "连续零命中"),
+          repeated_read: tr("Repeated read", "重复读取"),
+          empty_search: tr("Empty search", "零命中搜索"),
+          revisit: tr("Read after interruption", "间隔后重读"),
+        };
+        const order = Object.keys(labels);
+        const findings = [...data.findings].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+        const tabs = order
+          .filter((k) => k === "all" || m[k])
+          .map(
+            (k) =>
+              `<button type="button" data-rule="${k}" aria-pressed="${k === "all"}">${labels[k]}<b>${fmt(k === "all" ? findings.length : m[k])}</b></button>`,
+          )
+          .join("");
+        const note = tr("No matching patterns among eligible calls.", "可分析的调用中未发现匹配模式。");
+        const none = tr(
+          "No eligible operations. Capture tool names, arguments and text at completion.",
+          "缺少可分析的操作。请在工具完成时传入名称、参数和返回文本。",
+        );
+        panel.innerHTML = `<div class="row"><h2>${tr("Tool behavior", "工具调用行为")}</h2><span class="muted">${tr("Eligible", "可分析")} ${fmt(examined)} / ${fmt(total)} · ${tr("Unclassified", "未分类")} ${fmt(m.other)} · ${tr("Errors", "报错")} ${fmt(m.error)} · ${tr("Parallel", "并行")} ${fmt(m.parallel)}</span></div>
+         ${findings.length ? '<div class="patternTabs">' + tabs + "</div>" : '<p class="muted">' + (examined ? note : none) + "</p>"}
+         <div class="events"></div>`;
+        const pointer = (id) => `<button data-go="${id}">#${parseInt(id, 16)}</button>`;
+        function item(f) {
+          const hints = {
+            loop: tr(
+              "Stable arguments and results. Check the stop condition.",
+              "参数与结果重复，请检查终止条件。",
+            ),
+            search_streak: tr(
+              "Consecutive misses. Check the scope or query.",
+              "连续搜索未命中，请检查范围或关键词。",
+            ),
+            repeated_read: tr(
+              "Same arguments and text. Check if the earlier read can be reused.",
+              "参数和文本相同，请检查能否复用上次读取。",
+            ),
+            empty_search: f.previous
+              ? tr("Same query missed again. Check filters.", "同一查询再次未命中，请检查过滤条件。")
+              : tr("Explicit zero results. This can be intentional.", "明确返回零条结果，可能符合预期。"),
+            revisit: tr(
+              "Identical read after a possible state change. Review only.",
+              "中间操作可能改变状态，仅供复查。",
+            ),
+          };
+          const from = f.first || f.previous,
+            isLoop = f.kind === "loop";
+          const title =
+            f.kind === "empty_search" && f.previous ? tr("Repeated miss", "重复零命中") : labels[f.kind];
+          const number = isLoop ? ` · ${f.period} × ${f.cycles}` : f.length ? ` · ${f.length}` : "";
+          const links = isLoop
+            ? f.pattern.map(pointer).join(" → ") + " … " + pointer(f.tool)
+            : (from ? pointer(from) + " → " : "") + pointer(f.tool);
+          return `<div class="event diagnostic"><strong class="${isLoop ? "flag" : ""}">${title}${number}</strong><div class="pointers">${links}</div><span class="hint">${hints[f.kind]}</span></div>`;
+        }
+        const filter = (rule) => {
+          panel
+            .querySelectorAll("[data-rule]")
+            .forEach((b) => b.setAttribute("aria-pressed", b.dataset.rule === rule));
+          panel.querySelector(".events").innerHTML = findings
+            .filter((f) => rule === "all" || rule === f.kind)
+            .map(item)
+            .join("");
+        };
+        filter("all");
+        panel.onclick = (e) => {
+          const b = e.target.closest("button");
+          if (b?.dataset.go) jump(b.dataset.go);
+          if (b?.dataset.rule) filter(b.dataset.rule);
+        };
+      }
       function lifecycleView(live) {
         const panel = $("lifetime");
         panel.hidden = !live;
@@ -1396,6 +1534,7 @@
           m = h.summary;
         const observed = rep.mode === "observed";
         lifecycleView(h.lifecycle);
+        behaviorView(r.detection?.traces[active().id]);
         const unit =
           rep.tokenizer === "bytes" ? tr("UTF-8 bytes / 4 estimate", "UTF-8 字节数 / 4 粗估") : "o200k_base";
         if (s.counted && !s.pending && !s.overlap && s.input >= whole.first_tokens + whole.repeat_tokens) {

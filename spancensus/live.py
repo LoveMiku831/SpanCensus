@@ -8,6 +8,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from time import monotonic_ns
 
+from .detect import Detector, Signals
 from .replay import _identity, _parts, _wire_items, tokenizer
 from .sessions import Run, _normalize_usage, _Session, _values
 
@@ -62,6 +63,8 @@ class LiveTracker(AbstractContextManager):
         self._lock = threading.RLock()
         self._key = secrets.token_bytes(32)
         self._tools = {}
+        self._signals = Signals()
+        self._detector = Detector()
         self._previous = {}
         self._seen = set()
         self._recent = {}
@@ -73,7 +76,7 @@ class LiveTracker(AbstractContextManager):
         self._callback = on_event
         self._file = Path(path).open("x", encoding="utf-8") if path is not None else None
         try:
-            self._emit("start", schema=1, tokenizer=encoding)
+            self._emit("start", schema=2, tokenizer=encoding)
         except BaseException:
             self._dispose()
             raise
@@ -127,7 +130,9 @@ class LiveTracker(AbstractContextManager):
             )
         return versions[digest]
 
-    def produced(self, tool_id, content):
+    def produced(
+        self, tool_id, content, *, name=None, arguments=None, is_error=False, parallel=False
+    ):
         """Call once on completion, before any filtering or insertion into model inputs."""
         with self._lock:
             self._check()
@@ -135,8 +140,18 @@ class LiveTracker(AbstractContextManager):
             if tag in self._tools:
                 raise ValueError("tool ID already produced or observed")
             item = self._measure(tag, content)
-            self._emit("produced", item=item)
+            signature = self._signals.describe(name, arguments)
+            signal = self._signals.measure(signature, content, is_error, parallel)
+            alerts = self._detector.observe(item["tool"], signal)
+            self._emit("produced", item=item, signal=signal, alerts=alerts)
             return item["tool"]
+
+    def boundary(self):
+        """Reset pattern matching between tasks without erasing observed context."""
+        with self._lock:
+            self._check()
+            self._detector.boundary()
+            self._emit("boundary")
 
     def request(self, body):
         """Observe a full outbound JSON body. Return a local ticket for finish()."""
@@ -151,16 +166,26 @@ class LiveTracker(AbstractContextManager):
             ):
                 raise ValueError("a complete, client-managed request is required")
             entries = [
-                (self._tag(k), v)
-                for k, _, v in _wire_items(body.get("messages", body.get("input")))
+                (self._tag(k), name, v, args, error)
+                for k, name, v, args, error in _wire_items(body.get("messages", body.get("input")))
             ]
-            if len({k for k, _ in entries}) != len(entries):
+            if len({e[0] for e in entries}) != len(entries):
                 raise ValueError("duplicate tool ID in request")
-            items = [self._measure(k, v) for k, v in entries]
+            new = [e for e in entries if e[0] not in self._tools]
+            items = [self._measure(k, v) for k, _, v, _, _ in entries]
+            observations = []
+            for tag, name, content, args, error in new:
+                tool = self._tools[tag][0]
+                signal = self._signals.measure(
+                    self._signals.describe(name, args), content, error, len(new) > 1
+                )
+                observations.append(
+                    dict(tool=tool, signal=signal, alerts=self._detector.observe(tool, signal))
+                )
             self._number += 1
             ticket = self._number
             self._pending.add(ticket)
-            self._emit("request", number=ticket, items=items)
+            self._emit("request", number=ticket, items=items, observations=observations)
             return ticket
 
     def finish(self, ticket, usage):
@@ -196,6 +221,7 @@ class LiveTracker(AbstractContextManager):
         self._closed = True
         self._key = b""
         self._tools.clear()
+        self._signals = None
         if self._file:
             self._file.close()
 
@@ -236,8 +262,17 @@ def _validate(records):
         if _integer(row["seq"]) != seq or (event == "start") != (seq == 0):
             raise ValueError("live capture out of order")
         if event == "start":
-            if _integer(row["schema"]) != 1 or row["tokenizer"] not in ("bytes", "o200k_base"):
+            if _integer(row["schema"]) not in (1, 2) or row["tokenizer"] not in (
+                "bytes",
+                "o200k_base",
+            ):
                 raise ValueError("unknown live schema or tokenizer")
+            if row["schema"] == 2:
+                fields["produced"] = "item signal alerts"
+                fields["request"] = "number items moves observations"
+                fields["boundary"] = ""
+        elif event == "boundary":
+            continue
         elif event == "end":
             if seq != len(records) - 1:
                 raise ValueError("data after live capture end")
@@ -287,6 +322,7 @@ def load_live(records):
     run = Run([], "live", encoding=records[0]["tokenizer"])
     session = _Session(run, 1, False)
     history = session.history
+    detector = Detector()
     versions = {}
     transitions = []
     closed = records[-1]["event"] == "end"
@@ -312,12 +348,19 @@ def load_live(records):
         )
 
     for row in records:
-        if row["event"] == "produced":
+        if row["event"] == "boundary":
+            detector.boundary()
+        elif row["event"] == "produced":
             data = register(row["item"])
             data["produced_us"] = row["us"]
+            if "signal" in row:
+                alerts = detector.observe(data["tool"], row["signal"])
+                if row["alerts"] != alerts:
+                    raise ValueError("inconsistent live alerts")
             run.stats["results"] += 1
         elif row["event"] == "request":
             number = row["number"]
+            fresh = [i["tool"] for i in row["items"] if i["tool"] not in session.tools]
             for item in row["items"]:
                 data = register(item)
                 data["appearances"] += 1
@@ -334,6 +377,16 @@ def load_live(records):
                     )
                 else:
                     history.unsupported += int(item["partial"])
+            if "observations" in row:
+                observations = row["observations"]
+                if not isinstance(observations, list) or len(observations) != len(fresh):
+                    raise ValueError("invalid observation count")
+                for ordinal, entry in zip(fresh, observations, strict=True):
+                    _shape(entry, "tool signal alerts")
+                    if _integer(entry["tool"], 1) != ordinal or entry["alerts"] != detector.observe(
+                        session.tools[ordinal], entry["signal"]
+                    ):
+                        raise ValueError("inconsistent tool observation")
             moves = []
             for kind, ordinal, version in row["moves"]:
                 tool = session.tools[ordinal]
@@ -353,4 +406,6 @@ def load_live(records):
         unseen=sum(v["first"] is None for v in versions.values()),
     )
     run.histories[session.trace] = result
+    if records[0]["schema"] == 2:
+        run.detection[session.trace] = detector.export()
     return run

@@ -47,6 +47,14 @@ def render_text(report: dict) -> str:
             lines.append(
                 f"Coverage   {summary['excluded_calls']} calls excluded / {summary['partial_results']} partial / {summary['unsupported_results']} unsupported results"
             )
+    if detection := report.get("detection"):
+        d = detection["summary"]
+        lines.append(
+            f"Patterns   {d['read']} reads / {d['search']} searches / {d['lookup']} lookups / {d['other']} unclassified / {d['error']} errors"
+        )
+        lines.append(
+            f"           {d['repeated_read']} repeated reads / {d['revisit']} revisits after interruption / {d['empty_search']} empty searches ({d['repeated_empty_search']} repeated) / {d['search_streak']} miss streaks / {d['loop']} loops"
+        )
     if delta := report["delta"]:
         lines.append(
             "Change     "
@@ -62,6 +70,16 @@ def render_text(report: dict) -> str:
             )
     issues = set()
     for trace in report["traces"]:
+        if diagnostic := report.get("detection", {}).get("traces", {}).get(trace["id"]):
+            for finding in diagnostic["findings"]:
+                ref = finding.get("previous") or finding.get("first")
+                where = f"#{int(ref, 16)} -> " if ref else ""
+                detail = f" / {finding['length']} tools" if "length" in finding else ""
+                if finding["kind"] == "loop":
+                    detail += f" / period {finding['period']} x {finding['cycles']} cycles"
+                lines.append(
+                    f"  {trace['id'][-6:]}  {finding['kind']}   {where}#{int(finding['tool'], 16)}{detail}"
+                )
         if replay := report.get("replay"):
             if live := replay["traces"][trace["id"]].get("lifecycle"):
                 lines.append(
