@@ -1,0 +1,118 @@
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from spancensus.__main__ import main
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+CURRENT = str(EXAMPLES / "agent.jsonl")
+BASE = str(EXAMPLES / "baseline.json")
+
+
+def run(*args, stdin=""):
+    out, err = io.StringIO(), io.StringIO()
+    with patch("sys.stdin", io.StringIO(stdin)), redirect_stdout(out), redirect_stderr(err):
+        try:
+            code = main(list(args))
+        except SystemExit as exc:
+            code = exc.code
+    return code, out.getvalue(), err.getvalue()
+
+
+def record():
+    return {
+        "traceId": "a" * 32,
+        "spanId": "b" * 16,
+        "name": "private-name",
+        "attributes": {
+            "gen_ai.operation.name": "chat",
+            "gen_ai.provider.name": "private-provider",
+            "gen_ai.response.id": "private-id",
+            "gen_ai.input.messages": "private-message",
+            "gen_ai.usage.input_tokens": 100,
+            "gen_ai.usage.output_tokens": 10,
+        },
+    }
+
+
+class CLITests(unittest.TestCase):
+    def test_budgets_are_inclusive_and_independent(self):
+        args = (CURRENT, "--baseline", BASE, "--strict")
+        for option, limit in [
+            ("--max-tokens", 6600),
+            ("--max-growth", 600),
+            ("--max-overlap", 14700),
+        ]:
+            with self.subTest(option):
+                self.assertEqual(run(*args, option, str(limit))[0], 0)
+                code, out, err = run(*args, option, str(limit - 1), "--json")
+                self.assertEqual(code, 1)
+                self.assertIn("Gate failed", err)
+                self.assertEqual(len(json.loads(out)["failed_gates"]), 1)
+
+    def test_usage_errors(self):
+        for args in [
+            [],
+            [CURRENT, "--max-tokens", "-1"],
+            [BASE, "--max-growth", "1"],
+            ["-", "--baseline", "-"],
+            [CURRENT, "--html", CURRENT],
+            ["-"],
+            ["does-not-exist"],
+        ]:
+            with self.subTest(args=args):
+                self.assertEqual(run(*args)[0], 2)
+
+    def test_bad_field_does_not_leak_in_error(self):
+        raw = record()
+        raw["attributes"]["gen_ai.usage.output_tokens"] = "private-invalid"
+        code, _, err = run("-", stdin=json.dumps(raw))
+        self.assertEqual(code, 2)
+        self.assertNotIn("private-", err)
+
+    def test_default_redaction_in_all_formats(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audit.html"
+            raw = json.dumps(record())
+            code, out, err = run("-", "--html", str(path), "--json", stdin=raw)
+            self.assertEqual((code, err), (0, ""))
+            self.assertNotIn(
+                "private-", out + path.read_text(encoding="utf8") + run("-", stdin=raw)[1]
+            )
+            self.assertEqual(json.loads(out)["summary"]["counted"], 110)
+
+    def test_html_names_cannot_escape_json(self):
+        raw = record()
+        raw["name"] = "</script><script>alert('x')</script>"
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audit.html"
+            code, _, _ = run("-", "--names", "--html", str(path), stdin=json.dumps(raw))
+            self.assertEqual(code, 0)
+            html = path.read_text(encoding="utf8")
+            self.assertNotIn(raw["name"], html)
+            self.assertIn(r"\u003c/script\u003e", html)
+            self.assertNotIn("__PAYLOAD__", html)
+            self.assertNotIn("private-message", html)
+
+    def test_review_blocks_all_budgets_even_when_under_limit(self):
+        raw = record()
+        del raw["attributes"]["gen_ai.usage.output_tokens"]
+        data = json.dumps(raw)
+        self.assertEqual(run("-", stdin=data)[0], 0)
+        for args in [
+            ("-", "--strict"),
+            ("-", "--max-tokens", "9999"),
+            (CURRENT, "--baseline", "-", "--max-growth", "9999"),
+        ]:
+            code, _, err = run(*args, stdin=data)
+            self.assertEqual(code, 1)
+            self.assertIn("requiring review", err)
+
+    def test_default_group_is_operation_and_name_is_opt_in(self):
+        args = (CURRENT, "--baseline", BASE)
+        self.assertIn("chat (chat) +600", run(*args)[1])
+        self.assertIn("gateway.chat (chat) +600", run(*args, "--names")[1])

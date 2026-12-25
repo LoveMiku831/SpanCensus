@@ -1,0 +1,98 @@
+"""Command line interface. Exit 0 for success, 1 for a failed gate, 2 for invalid input."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .audit import audit
+from .ingest import load_spans
+from .report import render_html, render_text
+
+
+def _limit(value: str) -> int:
+    if not value.isascii() or not value.isdecimal():
+        raise argparse.ArgumentTypeError("expected an integer >= 0")
+    return int(value)
+
+
+def _load(path: str, names: bool):
+    if path == "-":
+        return load_spans(sys.stdin, names=names)
+    with Path(path).open(encoding="utf-8-sig") as stream:
+        return load_spans(stream, names=names)
+
+
+def _parser() -> argparse.ArgumentParser:
+    cli = argparse.ArgumentParser(
+        prog="spancensus", description="Audit token usage in OTLP JSON or JSONL."
+    )
+    cli.add_argument("file", help="trace export, or - for stdin")
+    cli.add_argument("--baseline", metavar="FILE", help="compare totals with a second export")
+    cli.add_argument(
+        "--names", action="store_true", help="include span names (may contain sensitive text)"
+    )
+    cli.add_argument("--json", action="store_true", help="print a JSON report instead of a tree")
+    cli.add_argument(
+        "--html", type=Path, metavar="FILE", help="also write a standalone interactive HTML report"
+    )
+    cli.add_argument("--strict", action="store_true", help="fail on any span requiring review")
+    cli.add_argument("--max-tokens", type=_limit, metavar="N", help="maximum counted tokens")
+    cli.add_argument("--max-overlap", type=_limit, metavar="N", help="maximum duplicate tokens")
+    cli.add_argument(
+        "--max-growth",
+        type=_limit,
+        metavar="N",
+        help="maximum additional counted tokens over baseline",
+    )
+    return cli
+
+
+def _gates(cli, report):
+    failures = []
+    summary = report["summary"]
+    checks = (("counted", cli.max_tokens), ("overlap", cli.max_overlap))
+    for key, limit in checks:
+        if limit is not None and summary[key] > limit:
+            failures.append(f"{key} {summary[key]} > {limit}")
+    if cli.max_growth is not None and report["delta"]["counted"] > cli.max_growth:
+        failures.append(f"growth {report['delta']['counted']} > {cli.max_growth}")
+    if cli.strict or any(n is not None for n in (cli.max_growth, cli.max_tokens, cli.max_overlap)):
+        for label in ("summary", "baseline"):
+            data = report[label]
+            if data and data["review"]:
+                failures.append(f"{label} has {data['review']} span(s) requiring review")
+            if data and not data["calls"]:
+                failures.append(f"{label} has no counted model calls")
+    return failures
+
+
+def main(argv=None) -> int:
+    parser = _parser()
+    cli = parser.parse_args(argv)
+    if cli.max_growth is not None and not cli.baseline:
+        parser.error("--max-growth requires --baseline")
+    if cli.file == cli.baseline == "-":
+        parser.error("stdin can be read only once")
+    try:
+        if cli.html:
+            for path in (cli.file, cli.baseline):
+                if path and path != "-" and cli.html.exists() and cli.html.samefile(path):
+                    parser.error("HTML output must differ from the trace inputs")
+        baseline = _load(cli.baseline, cli.names) if cli.baseline else None
+        report = audit(_load(cli.file, cli.names), baseline=baseline)
+        failures = _gates(cli, report)
+        report["failed_gates"] = failures
+        if cli.html:
+            cli.html.write_text(render_html(report), encoding="utf-8")
+        print(json.dumps(report) if cli.json else render_text(report))
+        for failure in failures:
+            print("Gate failed: " + failure, file=sys.stderr)
+        return int(bool(failures))
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"spancensus: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

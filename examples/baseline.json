@@ -1,0 +1,218 @@
+{
+  "resourceSpans": [
+    {
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "demo"
+          },
+          "spans": [
+            {
+              "traceId": "2fea247b91d453b9ab45c7ed9d72ce52",
+              "spanId": "bb51e44dbdba1001",
+              "name": "review.pull_request",
+              "startTimeUnixNano": "1797902400000000000",
+              "endTimeUnixNano": "1797902408420000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "2fea247b91d453b9ab45c7ed9d72ce52",
+              "spanId": "bb51e44dbdba1002",
+              "parentSpanId": "bb51e44dbdba1001",
+              "name": "plan.review",
+              "startTimeUnixNano": "1797902400100000000",
+              "endTimeUnixNano": "1797902401630000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "1200"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "300"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "example"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "plan"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "640"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.reasoning.output_tokens",
+                  "value": {
+                    "intValue": "90"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "2fea247b91d453b9ab45c7ed9d72ce52",
+              "spanId": "bb51e44dbdba1003",
+              "parentSpanId": "bb51e44dbdba1001",
+              "name": "git.diff",
+              "startTimeUnixNano": "1797902401720000000",
+              "endTimeUnixNano": "1797902402200000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "2fea247b91d453b9ab45c7ed9d72ce52",
+              "spanId": "bb51e44dbdba1006",
+              "parentSpanId": "bb51e44dbdba1001",
+              "name": "gateway.chat",
+              "startTimeUnixNano": "1797902402700000000",
+              "endTimeUnixNano": "1797902404810000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "2000"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "400"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "example"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "before"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "1024"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.reasoning.output_tokens",
+                  "value": {
+                    "intValue": "120"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "2fea247b91d453b9ab45c7ed9d72ce52",
+              "spanId": "bb51e44dbdba1007",
+              "parentSpanId": "bb51e44dbdba1001",
+              "name": "run.tests",
+              "startTimeUnixNano": "1797902405360000000",
+              "endTimeUnixNano": "1797902406140000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "2fea247b91d453b9ab45c7ed9d72ce52",
+              "spanId": "bb51e44dbdba1008",
+              "parentSpanId": "bb51e44dbdba1001",
+              "name": "write.verdict",
+              "startTimeUnixNano": "1797902406180000000",
+              "endTimeUnixNano": "1797902408260000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "1700"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "400"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "example"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "verdict"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "768"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.reasoning.output_tokens",
+                  "value": {
+                    "intValue": "80"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

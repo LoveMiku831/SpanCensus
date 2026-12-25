@@ -1,0 +1,74 @@
+# SpanCensus
+
+[English](README.md) · [核对规则](docs/accounting.md) · [参与维护](CONTRIBUTING.md) · [GitHub Actions](https://github.com/LoveMiku831/SpanCensus/actions)
+
+**Agent 的 token 用量突然上涨，究竟是模型多用了，还是同一次调用被记了好几遍？**
+
+SpanCensus 从 OpenTelemetry 和 OpenInference 调用链中找出重复用量。它保留每个节点、计入依据和待复核项，支持离线查看、两次运行对比和 CI 预算检查。命令行只需 Python 3.11 及以上版本的标准库。
+
+![示例展示 SDK 和网关记录了同一笔调用](docs/report.png)
+
+## 试跑示例
+
+```sh
+git clone https://github.com/LoveMiku831/SpanCensus.git
+cd SpanCensus
+python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --names --html report.html
+```
+
+用浏览器打开 `report.html`，点击右上角“中文”。选择 `sdk.chat`，再点击详情里的 `gateway.chat`，就能看到这笔用量最终计入了哪个节点。展开“最大变化”可以查看输入、输出和调用次数的变化。
+
+| 同一份合成代码审查任务 | 基线 | 本次 | 差额 |
+|---|---:|---:|---:|
+| 全部上报记录直接求和 | 6,000 | 21,300 | +15,300 |
+| 父级汇总 | 0 | 9,600 | +9,600 |
+| 多层记录同一响应 | 0 | 3,000 | +3,000 |
+| 日志重复投递 | 0 | 2,100 | +2,100 |
+| **计入的模型用量** | **6,000** | **6,600** | **+600** |
+
+新增的 600 token 全在 `gateway.chat` 的输入里。其余 14,700 token 是这份样本中重复统计的部分。纠正统计不会直接减少供应商账单。
+
+## 接自己的数据
+
+在仓库根目录安装命令行，读取已有 OTLP JSON 导出、逐行 JSON 批次或简化节点列表。文件名换成 `-` 可以从标准输入读取。
+
+```sh
+python -m pip install .
+spancensus traces.json --html report.html
+spancensus traces.jsonl --json > audit.json
+spancensus candidate.json --baseline previous.json --max-growth 500 --max-overlap 0
+```
+
+- `--baseline` 对比两个文件的完整用量，请选择工作量相当的任务。默认按操作类型归组，`--names` 会进一步按节点名称分组。
+- `--max-tokens` 限制本次计入总量，`--max-overlap` 限制重复量，`--max-growth` 限制比基线多出的 token 数。等于上限时通过。
+- `--strict` 遇到待复核项或没有可计入调用时阻止通过。指定任意上限都会同时启用此检查，基线也在检查范围内。
+- 退出码 `0` 表示报告生成成功且指定检查通过，`1` 表示检查未通过，`2` 表示参数、数据或读写错误。未指定检查时，待复核项会保留在报告中。
+
+## 给 Python Agent 增加导出插件
+
+以下命令通过真实 OpenTelemetry SDK 生成合成调用，无须 API 密钥。重复运行会向同一文件追加新调用链。
+
+```sh
+python -m pip install ".[otel]"
+python -m examples.record
+spancensus local/sdk.jsonl --html report-sdk.html
+```
+
+实际集成时，将导出器挂到现有的 `TracerProvider` 上，用现有埋点记录模型用量。
+
+```python
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from spancensus.otel import CensusExporter
+
+provider.add_span_processor(BatchSpanProcessor(CensusExporter("run.jsonl")))
+# 在此运行已接入追踪的任务。任务完成后，先刷新再读取文件。
+provider.force_flush()
+```
+
+每个进程、每次待比较的运行应使用独立文件。插件只保留追踪标识、父子关系、时间、识别出的操作类型、用量字段和用于关联响应的摘要。默认舍弃节点原名、提示词、工具参数、返回正文和原始响应 ID。若要查看原名，导出时需设置 `names=True`，分析时再加 `--names`。标识符和时间仍可能关联具体业务，请谨慎分享。
+
+## 适用边界
+
+报告只反映导出文件中的记录。采样丢失、未上报的重试、供应商计价和缺少可比较的响应标识都会影响解释。缓存读写和推理用量按上报规范作为明细呈现，不能再加一次。详见[核对规则与限制](docs/accounting.md)。
+
+项目遵循 [MIT 许可证](LICENSE)。欢迎提交[使用合成数据复现的问题](https://github.com/LoveMiku831/SpanCensus/issues)，请勿上传生产调用链。

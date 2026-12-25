@@ -1,0 +1,1236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Token reconciliation • SpanCensus</title>
+    <style>
+      :root {
+        --ink: #192438;
+        --muted: #59697f;
+        --line: #dfe5ed;
+        --light: #f6f8fb;
+        --purple: #6545d9;
+        --teal: #077864;
+        --pale: #efeaff;
+        --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--light);
+        color: var(--ink);
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Arial,
+          "Microsoft YaHei",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        border: 0;
+        background: none;
+        padding: 0;
+      }
+      button:hover,
+      select:hover {
+        color: var(--purple);
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #9377ff;
+        outline-offset: 1px;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.56;
+      }
+      svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        vertical-align: middle;
+      }
+      header {
+        background: white;
+        border-bottom: 1px solid var(--line);
+      }
+      .wrap {
+        width: min(1400px, 94%);
+        margin: auto;
+      }
+      header .wrap,
+      .row,
+      .tools,
+      .brand,
+      .status,
+      .tag,
+      .btn,
+      .name,
+      .tabs,
+      .key,
+      .link,
+      .search,
+      .meta {
+        display: flex;
+        align-items: center;
+      }
+      header .wrap,
+      .row {
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header .wrap {
+        height: 64px;
+      }
+      .brand {
+        font-size: 20px;
+        letter-spacing: -0.75px;
+        font-weight: 700;
+        gap: 10px;
+      }
+      .brand svg {
+        height: 31px;
+        width: 31px;
+      }
+      .tools {
+        gap: 14px;
+      }
+      .btn,
+      select,
+      input {
+        border: 1px solid #d7deea;
+        border-radius: 7px;
+        padding: 7px 12px;
+        background: white;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .btn {
+        gap: 7px;
+      }
+      .btn:hover,
+      .link:hover {
+        background: #f1edff;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 13px;
+        gap: 7px;
+      }
+      .meta i,
+      .status:before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #16a185;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 28px;
+        letter-spacing: -0.9px;
+        line-height: 1.3;
+      }
+      h2 {
+        font-size: 17px;
+        letter-spacing: -0.35px;
+      }
+      h3 {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .intro {
+        margin: 27px 0 18px;
+        flex-wrap: wrap;
+      }
+      .intro p,
+      footer {
+        color: var(--muted);
+        font-size: 13px;
+        margin-top: 5px;
+      }
+      .status,
+      .tag {
+        border-radius: 6px;
+        padding: 4px 9px;
+        font-size: 12px;
+        font-weight: 600;
+        width: fit-content;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      .status {
+        background: #e1f6ed;
+        color: #076e56;
+        padding: 6px 11px;
+        border: 1px solid #bbe7d8;
+        border-radius: 30px;
+      }
+      .status.warn,
+      .warn,
+      .tag.warn {
+        color: #95510a;
+        background: #fff0d6;
+        border-color: #f2d49e;
+      }
+      .status.warn:before {
+        background: #dc8e29;
+      }
+      .card {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        box-shadow: 0 2px 5px #19243805;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .summary {
+        display: grid;
+        grid-template-columns: clamp(280px, 25%, 350px) minmax(0, 1fr);
+      }
+      .total {
+        color: white;
+        background: linear-gradient(115deg, #212442, #27284c);
+        padding: 22px 26px;
+      }
+      .total .kicker {
+        color: #d6d6f0;
+        font-weight: 500;
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .big {
+        font-weight: 650;
+        letter-spacing: -1.7px;
+        font-size: 42px;
+        line-height: 1.15;
+        margin: 6px 0 10px;
+      }
+      .change {
+        color: #e1def9;
+        font-size: 13px;
+      }
+      .change b {
+        font-size: 12px;
+        color: #f3eeff;
+        padding: 4px 7px;
+        border-radius: 5px;
+        background: #514877;
+        margin-right: 6px;
+      }
+      .breakdown {
+        padding: 21px 28px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 15px;
+      }
+      .breakdown .row {
+        flex-wrap: wrap;
+        gap: 3px;
+      }
+      .breakdown h2 {
+        font-size: 16px;
+      }
+      .muted {
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 13px;
+      }
+      .bar {
+        height: 15px;
+        display: flex;
+        gap: 3px;
+        border-radius: 5px;
+        overflow: hidden;
+        background: #f5f6fa;
+      }
+      .legend {
+        display: flex;
+        gap: 15px;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      .key {
+        font-size: 12px;
+        color: var(--muted);
+        gap: 7px;
+      }
+      .key i {
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        flex: none;
+      }
+      .legend strong {
+        color: var(--ink);
+        font-size: 18px;
+        font-weight: 600;
+        display: block;
+        letter-spacing: -0.45px;
+        margin: 2px 0 0 17px;
+      }
+      .counted {
+        background: #6c50dc;
+      }
+      .rollup {
+        background: #b6aaee;
+      }
+      .response {
+        background: #56b8ab;
+      }
+      .delivery {
+        background: repeating-linear-gradient(-45deg, #a4b1c4 0 3px, #c1cbd9 3px 6px);
+      }
+      .pending {
+        background: #f3a744;
+      }
+      .compare {
+        font: 12px var(--mono);
+        color: #627288;
+        padding: 11px 0 0;
+        display: flex;
+        gap: 8px 19px;
+        flex-wrap: wrap;
+      }
+      .compare strong {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      .groups {
+        font-size: 13px;
+        color: var(--muted);
+        margin-top: 10px;
+      }
+      .groups summary {
+        color: #563ac1;
+        cursor: pointer;
+        font-weight: 550;
+        overflow-wrap: anywhere;
+      }
+      .groups div {
+        margin-top: 6px;
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        font: 12px/1.6 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      .groups b {
+        color: var(--ink);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(305px, 26%, 380px);
+        gap: 18px;
+        margin-top: 20px;
+        align-items: start;
+      }
+      .head {
+        padding: 17px 20px 12px;
+      }
+      .head .row,
+      .controls {
+        flex-wrap: wrap;
+      }
+      .traceid {
+        font: 12px var(--mono);
+        color: var(--muted);
+      }
+      .controls {
+        margin-top: 15px;
+        gap: 10px;
+      }
+      .tabs {
+        gap: 4px;
+        background: var(--light);
+        padding: 3px;
+        border-radius: 8px;
+        max-width: 100%;
+      }
+      .tabs button {
+        padding: 5px 11px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .tabs button[aria-pressed="true"] {
+        background: white;
+        color: var(--ink);
+        box-shadow: 0 1px 4px #27325020;
+        font-weight: 600;
+      }
+      .tabs button:hover {
+        color: var(--purple);
+      }
+      .tabs small {
+        font-size: 11px;
+        margin-left: 5px;
+      }
+      .search {
+        position: relative;
+      }
+      .search svg {
+        position: absolute;
+        left: 10px;
+        color: #7c899e;
+      }
+      input {
+        width: 185px;
+        padding: 7px 10px 7px 32px;
+        font-size: 12px;
+        font-weight: 400;
+      }
+      .list {
+        overflow: auto;
+        max-height: 660px;
+      }
+      table {
+        border-collapse: separate;
+        border-spacing: 0;
+        width: 100%;
+        text-align: left;
+        table-layout: fixed;
+      }
+      th,
+      td {
+        border-top: 1px solid #e8ecf2;
+        padding: 0 10px;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #f8f9fc;
+        color: #637086;
+        font-size: 12px;
+        font-weight: 550;
+        height: 36px;
+      }
+      th:first-child,
+      td:first-child {
+        padding-left: 18px;
+      }
+      th:last-child,
+      td:last-child {
+        padding-right: 16px;
+      }
+      th:nth-child(3),
+      th:nth-child(4),
+      .num {
+        text-align: right;
+      }
+      th:nth-child(2) {
+        width: 23%;
+      }
+      th:nth-child(3),
+      th:nth-child(4) {
+        width: 11%;
+      }
+      th:last-child {
+        width: 18%;
+      }
+      td {
+        height: 46px;
+        font: 13px var(--mono);
+      }
+      tbody tr {
+        cursor: pointer;
+      }
+      tbody tr:hover {
+        background: #f7f8fb;
+      }
+      tbody tr.selected {
+        background: #f1efff;
+      }
+      tbody tr.selected td:first-child {
+        box-shadow: inset 3px 0 var(--purple);
+      }
+      .name {
+        gap: 7px;
+        min-width: 0;
+        position: relative;
+      }
+      .label {
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 500;
+        flex: 1;
+        line-height: 32px;
+      }
+      .selected .label {
+        color: #5036b8;
+        font-weight: 600;
+      }
+      .ico {
+        display: grid;
+        place-items: center;
+        border-radius: 6px;
+        height: 24px;
+        width: 24px;
+        flex: none;
+        background: #eae6ff;
+        color: #6342cf;
+      }
+      .ico.tool {
+        background: #edf1f6;
+        color: #526781;
+      }
+      .ico.parent {
+        background: #e2f3ff;
+        color: #287399;
+      }
+      .ico svg {
+        width: 15px;
+        height: 15px;
+      }
+      .indent {
+        border-left: 1px solid #c1c9d8;
+        border-bottom: 1px solid #c1c9d8;
+        position: absolute;
+        bottom: 50%;
+        height: 23px;
+        width: 11px;
+        border-bottom-left-radius: 4px;
+      }
+      .fold {
+        width: 14px;
+        color: #69758c;
+        flex: none;
+      }
+      .fold svg {
+        width: 14px;
+      }
+      .fold[aria-expanded="true"] svg {
+        transform: rotate(90deg);
+      }
+      .timeline {
+        height: 8px;
+        border-radius: 3px;
+        background: #e9edf4;
+        position: relative;
+      }
+      .timeline i {
+        position: absolute;
+        background: #7055dd;
+        border-radius: 3px;
+        min-width: 2px;
+        height: 100%;
+      }
+      .timeline i.context {
+        background: #a4b3c8;
+      }
+      .timeline i.rollup {
+        background: #aca1e7;
+      }
+      .timeline i.response {
+        background: #43afa2;
+      }
+      .timeline i.warn {
+        background: #ed9d35;
+      }
+      .tag {
+        font:
+          550 11.5px/1.45 "Segoe UI",
+          Arial,
+          sans-serif;
+        padding: 3px 8px;
+        max-width: 100%;
+      }
+      .tag.counted {
+        background: #eee9ff;
+        color: #563ac1;
+      }
+      .tag.context {
+        background: #eff2f7;
+        color: #61738b;
+      }
+      .tag.rollup {
+        background: #f2edfb;
+        color: #775397;
+      }
+      .tag.response {
+        background: #dff5ee;
+        color: #087563;
+      }
+      .dim {
+        color: #8a96aa;
+      }
+      .strong {
+        font-weight: 600;
+      }
+      .empty {
+        padding: 35px;
+        font:
+          14px "Segoe UI",
+          sans-serif;
+        text-align: center;
+        color: var(--muted);
+      }
+      .foot {
+        border-top: 1px solid var(--line);
+        padding: 13px 18px;
+        font-size: 12px;
+        color: var(--muted);
+        flex-wrap: wrap;
+      }
+      .foot button {
+        color: var(--purple);
+      }
+      .panel {
+        padding: 18px 20px 20px;
+      }
+      .panel h3 {
+        font-size: 12px;
+        color: #69768d;
+        font-weight: 600;
+        letter-spacing: 0.7px;
+        text-transform: uppercase;
+      }
+      .panel h2 {
+        margin: 14px 0 5px;
+        overflow-wrap: anywhere;
+        font: 600 17px/1.3 var(--mono);
+      }
+      .panel .traceid {
+        font-size: 11px;
+      }
+      .explain {
+        padding: 13px;
+        background: #f5f6fa;
+        border-radius: 9px;
+        margin: 16px 0;
+        font-size: 13px;
+        color: #41516b;
+        line-height: 1.55;
+      }
+      .explain.response {
+        background: #eaf8f5;
+        color: #185f55;
+      }
+      .explain.warn {
+        background: #fff6e8;
+        color: #874905;
+      }
+      .link {
+        font-weight: 600;
+        gap: 4px;
+        margin-top: 8px;
+        font-size: 12px;
+        text-align: left;
+        overflow-wrap: anywhere;
+        color: #573bcc;
+      }
+      .link:hover {
+        background: none;
+        text-decoration: underline;
+      }
+      .statrow {
+        margin-top: 8px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .statrow strong {
+        font: 550 13px var(--mono);
+        color: var(--ink);
+      }
+      .statrow.sub {
+        font-size: 12px;
+        padding-left: 12px;
+        border-left: 2px solid #d5dbea;
+      }
+      .statrow.sub strong {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .panel hr {
+        border: 0;
+        border-top: 1px solid var(--line);
+        margin: 16px 0;
+      }
+      .panel .own {
+        padding-top: 10px;
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .panel .own strong {
+        font-size: 17px;
+        color: var(--purple);
+      }
+      footer {
+        padding: 14px 0 30px;
+        display: flex;
+        justify-content: space-between;
+        gap: 15px;
+        font-size: 12px;
+      }
+      .alert {
+        margin-top: 12px;
+        padding: 10px 14px;
+        border-radius: 7px;
+      }
+      @media (max-width: 1170px) {
+        .wrap {
+          width: 96%;
+        }
+        .grid {
+          grid-template-columns: minmax(0, 1fr) 287px;
+          gap: 10px;
+        }
+        th,
+        td {
+          padding: 0 5px;
+        }
+        th:first-child,
+        td:first-child {
+          padding-left: 11px;
+        }
+        th:nth-child(2) {
+          width: 18%;
+        }
+        .panel,
+        .head {
+          padding: 14px;
+        }
+        .name {
+          gap: 4px;
+        }
+        .tag {
+          font-size: 11px;
+          padding: 3px 6px;
+        }
+        .legend {
+          gap: 8px;
+        }
+        .breakdown {
+          padding: 18px;
+        }
+        .legend strong {
+          font-size: 16px;
+        }
+      }
+      @media (max-width: 970px) {
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .wrap {
+          width: 94%;
+        }
+        .summary {
+          grid-template-columns: 235px 1fr;
+        }
+        .total {
+          padding: 22px 18px;
+        }
+        .legend {
+          gap: 12px;
+        }
+        .legend strong {
+          font-size: 15px;
+        }
+      }
+      @media (max-width: 730px) {
+        .summary {
+          grid-template-columns: 1fr;
+        }
+        .tools {
+          gap: 7px;
+        }
+        .meta {
+          display: none;
+        }
+        .big {
+          font-size: 34px;
+          display: inline-block;
+          margin: 5px 12px 0 0;
+        }
+        .change {
+          display: inline-block;
+        }
+        .legend {
+          display: grid;
+          grid-template-columns: 1fr 1fr 1fr;
+        }
+        .key {
+          font-size: 11px;
+        }
+        .intro {
+          margin-top: 19px;
+        }
+        h1 {
+          font-size: 23px;
+        }
+        .brand {
+          font-size: 17px;
+          gap: 6px;
+        }
+        .brand svg {
+          width: 26px;
+        }
+        .btn {
+          padding: 6px 9px;
+          font-size: 12px;
+        }
+        .traceid {
+          font-size: 11px;
+        }
+        .search,
+        input {
+          width: 100%;
+        }
+        th:nth-child(2),
+        td:nth-child(2),
+        th:nth-child(4),
+        td:nth-child(4) {
+          display: none;
+        }
+        th:nth-child(3) {
+          width: 18%;
+        }
+        th:last-child {
+          width: 27%;
+        }
+        th:last-child,
+        td:last-child {
+          padding-right: 4px;
+        }
+        th,
+        td {
+          font-size: 11px;
+        }
+        .label {
+          font-size: 12px;
+        }
+        .ico {
+          width: 19px;
+          height: 19px;
+        }
+        .fold {
+          width: 10px;
+        }
+        .tag {
+          font-size: 10px;
+          padding: 3px 4px;
+        }
+        .tabs button {
+          padding: 5px 8px;
+        }
+        .indent {
+          display: none;
+        }
+        .compare {
+          font-size: 11px;
+          gap: 6px 12px;
+        }
+        footer {
+          display: block;
+        }
+        .panel {
+          scroll-margin: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="0" y="0" width="32" height="32" rx="9" fill="#6646dd" />
+            <path d="M8 9h15M8 16h9M14 23h10" stroke="#fff" stroke-width="3.3" stroke-linecap="round" />
+            <circle cx="23" cy="16" r="2.25" fill="#83f4da" /></svg
+          >SpanCensus
+        </div>
+        <div class="tools">
+          <div class="meta"><i></i><span id="local"></span></div>
+          <button class="btn" id="lang"></button><button class="btn" id="download"></button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="overview"></section>
+      <div class="grid">
+        <section class="card">
+          <div class="head">
+            <div class="row">
+              <h2 id="title"></h2>
+              <div id="traces"></div>
+            </div>
+            <div class="row controls">
+              <div class="tabs" id="filters"></div>
+              <label class="search"><span id="glass"></span><input id="query" type="search" /></label>
+            </div>
+          </div>
+          <div class="list">
+            <table>
+              <thead id="columns"></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="foot row"><span id="totals"></span><button id="expand"></button></div>
+        </section>
+        <aside class="card panel" id="detail" aria-live="polite"></aside>
+      </div>
+      <footer id="footer"></footer>
+    </main>
+    <script type="application/json" id="data">
+      __PAYLOAD__
+    </script>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const { report: r, guide } = JSON.parse($("data").textContent);
+      const { summary: s, baseline: b, delta: d } = r;
+      const esc = (value) =>
+        String(value).replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+      const fmt = (n) => (n == null ? "—" : n.toLocaleString("en-US"));
+      const signed = (n) => (n > 0 ? "+" + fmt(n) : fmt(n));
+      let zh = false,
+        traceIndex = 0,
+        selected,
+        mode = "all";
+      const tr = (en, cn) => (zh ? cn : en);
+      const folded = new Set();
+      const icons = {
+        search: '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>',
+        down: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+        parent:
+          '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M6.5 10v7.5H14"/>',
+        model: '<path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9"/>',
+        tool: '<path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/>',
+        next: '<path d="m9 6 6 6-6 6"/>',
+        layers: '<path d="M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
+      };
+      const icon = (key) =>
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        icons[key] +
+        "</svg>";
+      const guides = {
+        counted: "输入与输出记录完整。不同调用即使用量相同也会分别计入。",
+        context: "该节点描述执行过程。分支用量来自下级调用。",
+        rollup: "该节点的输入、输出分别与已计入的下级合计相同。仅计入下级用量。",
+        response: "同一条链上，供应商、响应 ID 和用量均相同。仅计入一次。",
+        delivery: "相同的链 ID 和节点 ID 被重复投递，额外副本已剔除。",
+        parent_gap: "父级用量与已计入的下级合计不符。请检查采样和埋点范围。",
+        no_child: "仅有汇总用量，缺少可核对的下级调用。",
+        missing_usage: "用量不完整。请记录输入与输出，零值也要明确记录。",
+        unknown: "无法识别该操作。请标明模型调用类型。",
+        orphan: "当前文件中缺少父节点。请检查采样或导出范围。",
+        response_conflict: "同一响应的用量不一致，请对照供应商记录。",
+        unmatched_fetch: "找不到对应的模型生成记录。",
+        alias_conflict: "不同字段的用量冲突，请检查埋点。",
+        detail_conflict: "明细超过总量，请核对缓存或推理字段的含义。",
+        nested: "嵌套调用用量相同，缺少可对照的响应 ID。两笔暂时保留，请复核。",
+        no_usage: "没有发现支持的用量字段。请检查导出配置。",
+      };
+      const explain = (key) => (zh ? guides[key] : guide[key]);
+      const decision = (x) => (x.issues.length ? "warn" : x.decision);
+      const badge = (x) => {
+        const k = decision(x);
+        const title = {
+          counted: tr("Counted", "计入"),
+          rollup: tr("Rollup", "汇总"),
+          context: tr("Context", "过程"),
+          response: tr("Same response", "重复响应"),
+          warn: tr("Review", "待复核"),
+        }[k];
+        const copies = x.copies ? tr(" · " + x.copies + " dup", " · " + x.copies + " 副本") : "";
+        return `<span class="tag ${k}" title="${title + copies}">${x.copies && k === "counted" ? tr("Kept", "计入") : title}${copies}</span>`;
+      };
+      const active = () => r.traces[traceIndex];
+      const all = () => active().spans;
+      const lookup = (id) => all().find((x) => x.id === id);
+      const traceName = (t) => t.id.slice(0, 8) + "…" + t.id.slice(-6);
+      const stat = (n, singular, plural, cn) => fmt(n) + " " + tr(n === 1 ? singular : plural, cn);
+      const optionText = (t, i) => `${i + 1} · ${traceName(t)} · ${fmt(t.summary.counted)}`;
+      function changes() {
+        if (!r.changes.length) return "";
+        const first = r.changes[0];
+        const label =
+          tr("Largest change", "最大变化") + " · " + esc(first.name) + " " + signed(first.delta.counted);
+        const items = r.changes.map((x) => {
+          const v = x.delta;
+          return `<div><b>${esc(x.name)} · ${esc(x.operation)}</b><span>${fmt(x.before.counted)} → ${fmt(x.after.counted)}  (${signed(v.counted)})</span><span>${tr("Input", "输入")} ${signed(v.input)} · ${tr("Output", "输出")} ${signed(v.output)} · ${tr("Calls", "调用")} ${signed(v.calls)}</span></div>`;
+        });
+        return `<details class="groups"><summary>${label}</summary>${items.join("")}</details>`;
+      }
+      function overview() {
+        const parts = [
+          ["counted", tr("Counted", "计入")],
+          ["rollup", tr("Parent rollups", "父级汇总")],
+          ["response", tr("Same response", "重复响应")],
+          ["delivery", tr("Redelivery", "重复投递")],
+          ["pending", tr("Pending", "待核用量")],
+        ];
+        const info = [
+          stat(r.traces.length, "trace", "traces", "条调用链"),
+          stat(s.spans, "span", "spans", "个节点"),
+          stat(s.calls, "model call", "model calls", "次模型调用"),
+        ].join("  ·  ");
+        const pct =
+          b && b.counted
+            ? " (" + (d.counted > 0 ? "+" : "") + ((d.counted / b.counted) * 100).toFixed(1) + "%)"
+            : "";
+        const change = b
+          ? `<b>${signed(d.counted)}${pct}</b>${tr("vs. " + fmt(b.counted) + " baseline", "基线 " + fmt(b.counted))}`
+          : `${fmt(s.input)} ${tr("input", "输入")}  ·  ${fmt(s.output)} ${tr("output", "输出")}`;
+        const diff = d
+          ? `<div class="compare"><strong>${tr("Change vs. baseline", "与基线对比")}</strong>${[
+              ["raw", tr("Reported", "原始")],
+              ["counted", tr("Counted", "计入")],
+              ["overlap", tr("Overlap", "重复")],
+              ["pending", tr("Pending", "待核")],
+            ]
+              .map(([k, label]) => `<span>${label} <strong>${signed(d[k])}</strong></span>`)
+              .join("")}</div>`
+          : "";
+        const alerts = (r.failed_gates || [])
+          .map((m) => `<div class="warn alert">${tr("Gate failed", "检查未通过")} · ${esc(m)}</div>`)
+          .join("");
+        $("overview").innerHTML = `
+ <div class="row intro"><div><h1>${tr("Token reconciliation", "Token 用量核对")}</h1><p>${info}</p></div>
+ <div class="status ${s.review ? "warn" : ""}">${s.review ? stat(s.review, "span to review", "spans to review", "个节点待复核") : tr("All spans resolved", "全部节点已核对")}</div></div>
+ <section class="summary card">
+ <div class="total"><div class="kicker">${icon("layers")} ${tr("Counted tokens", "计入的 Token")}</div>
+ <div class="big">${fmt(s.counted)}</div><div class="change">${change}</div></div>
+ <div class="breakdown">
+ <div class="row"><h2>${tr(fmt(s.raw) + " tokens reported", "原始合计 " + fmt(s.raw) + " token")}</h2>
+ <span class="muted">${fmt(s.overlap)} ${tr("overlapping tokens", "重复 token")}</span></div>
+ <div class="bar">${parts
+   .filter(([k]) => s[k])
+   .map(([k, l]) => `<div class="${k}" style="flex:${s[k]}" title="${l} · ${fmt(s[k])}"></div>`)
+   .join("")}</div>
+ <div class="legend">${parts.map(([k, l]) => `<div><div class="key"><i class="${k}"></i>${l}</div><strong>${fmt(s[k])}</strong></div>`).join("")}</div>
+ </div></section>${diff}${changes()}${b && b.review ? `<div class="warn alert">${tr("The baseline has unresolved spans.", "基线包含待复核节点。")}</div>` : ""}${alerts}`;
+      }
+      function choose(id, scroll = false) {
+        selected = lookup(id);
+        document
+          .querySelectorAll("#rows tr[data-id]")
+          .forEach((el) => el.classList.toggle("selected", el.dataset.id === id));
+        details();
+        if (scroll && matchMedia("(max-width:970px)").matches)
+          $("detail").scrollIntoView({ block: "nearest" });
+      }
+      function jump(id) {
+        folded.clear();
+        mode = "all";
+        $("query").value = "";
+        draw();
+        choose(id);
+        const row = document.querySelector('tr[data-id="' + id + '"]');
+        if (row) row.scrollIntoView({ block: "nearest" });
+      }
+      function details() {
+        const x = selected;
+        const statrow = (key, n, style = "") =>
+          `<div class="row statrow ${style}"><span>${key}</span><strong>${fmt(n)}</strong></div>`;
+        const target = lookup(x.target);
+        const jumpTo = target
+          ? `<button class="link" id="jump">${tr("Counted in", "计入")} ${esc(target.name)} ${icon("next")}</button>`
+          : "";
+        const text = [...new Set([x.decision, ...x.issues, ...(x.copies ? ["delivery"] : [])])]
+          .map((k) => explain(k))
+          .join(" ");
+        $("detail").innerHTML = `<div class="row"><h3>${tr("Span detail", "节点详情")}</h3>${badge(x)}</div>
+ <h2>${esc(x.name)}</h2><div class="traceid">${x.id} · ${x.duration_ms == null ? "—" : fmt(x.duration_ms) + " ms"}</div>
+ <div class="explain ${x.issues.length ? "warn" : x.target ? "response" : ""}">${text}${jumpTo}</div>
+ ${statrow(tr("Reported incl. copies", "原始合计（含副本）"), x.raw)}
+ ${statrow(tr("Overlap", "扣除重复"), x.overlap ? -x.overlap : 0)}
+ ${x.pending ? statrow(tr("Pending", "待核用量"), -x.pending) : ""}
+ ${statrow(tr("Counted here", "本节点计入"), x.counted, "own")}
+ <hr><h3>${tr("Per record", "单条记录")}</h3>
+ ${x.total !== null ? statrow(tr("Declared total", "上报总量"), x.total) : ""}
+ ${statrow(tr("Input tokens", "输入 token"), x.input)}
+ ${statrow(tr("Cache read", "读取缓存"), x.cache_read, "sub")}
+ ${x.cache_write !== null ? statrow(tr("Cache write", "写入缓存"), x.cache_write, "sub") : ""}
+ ${statrow(tr("Output tokens", "输出 token"), x.output)}
+ ${statrow(tr("Reasoning", "推理"), x.reasoning, "sub")}
+ <hr>${statrow(tr("Counted in subtree", "分支计入合计"), x.tree_input + x.tree_output)}
+ ${statrow(tr("Model calls in subtree", "分支模型调用"), x.tree_calls)}`;
+        if (target) $("jump").onclick = () => jump(target.id);
+      }
+      function draw() {
+        const spans = all(),
+          q = $("query").value.toLowerCase().trim();
+        const filters = [
+          ["all", tr("All", "全部"), () => true],
+          ["overlap", tr("Overlap", "重复"), (x) => x.overlap > 0],
+          ["review", tr("Review", "待复核"), (x) => x.issues.length],
+        ];
+        $("filters").innerHTML = filters
+          .map(
+            ([id, label, test]) =>
+              `<button data-mode="${id}" aria-pressed="${mode === id}">${label}<small>${spans.filter(test).length}</small></button>`,
+          )
+          .join("");
+        const test = filters.find(([id]) => id === mode)[2];
+        const last = spans.reduce((end, x) => Math.max(end, x.offset_ms + x.duration_ms), 0);
+        const elapsed = last > 0 ? (last >= 1000 ? fmt(last / 1000) + "s" : fmt(last) + "ms") : "";
+        $("columns").innerHTML =
+          `<tr>${[tr("Span", "调用节点"), tr("Timeline", "时间轴") + "   " + elapsed, tr("Own", "自身"), tr("Subtree", "分支"), tr("Decision", "判定")].map((label) => `<th>${label}</th>`).join("")}</tr>`;
+        const filtered = mode !== "all" || q;
+        let hidden = Infinity;
+        const html = [];
+        let currentVisible = false,
+          first;
+        for (const [idx, x] of spans.entries()) {
+          if (!filtered && x.depth > hidden) continue;
+          const parent = spans[idx + 1]?.depth > x.depth;
+          hidden = folded.has(x.id) ? x.depth : Infinity;
+          if (!test(x) || !(x.name + " " + x.operation + " " + x.id).toLowerCase().includes(q)) continue;
+          if (!first) first = x;
+          if (selected?.id === x.id) currentVisible = true;
+          const type =
+            x.operation === "execute_tool"
+              ? "tool"
+              : parent || ["chain", "invoke_agent", "invoke_workflow"].includes(x.operation)
+                ? "parent"
+                : "model";
+          const pad =
+            Math.min(x.depth, matchMedia("(max-width:730px)").matches ? 2 : 5) *
+            (matchMedia("(max-width:730px)").matches ? 9 : 18);
+          const line = x.depth ? `<i class="indent" style="left:${pad - 4}px"></i>` : "";
+          const caret =
+            parent && !filtered
+              ? `<button class="fold" aria-expanded="${!folded.has(x.id)}" aria-label="${tr("Toggle children", "展开或折叠子节点")}" data-fold="${x.id}">${icon("next")}</button>`
+              : '<span class="fold"></span>';
+          const timeline =
+            x.duration_ms != null && last
+              ? `<div class="timeline" title="${fmt(x.offset_ms)}ms · ${fmt(x.duration_ms)}ms"><i class="${decision(x)}" style="left:${(x.offset_ms * 100) / last}%;width:${(x.duration_ms * 100) / last}%"></i></div>`
+              : "—";
+          html.push(`<tr data-id="${x.id}"><td><div class="name" style="padding-left:${pad}px">${line}${caret}
+  <span class="ico ${type}">${icon(type)}</span><button class="label" title="${esc(x.name)} · ${x.id}">${esc(x.name)}</button></div></td>
+  <td>${timeline}</td><td class="num ${x.counted ? "strong" : "dim"}">${fmt(x.counted)}</td>
+  <td class="num">${fmt(x.tree_input + x.tree_output)}</td><td>${badge(x)}</td></tr>`);
+        }
+        $("rows").innerHTML =
+          html.join("") ||
+          `<tr><td colspan="5" class="empty">${tr("No matching spans", "没有符合条件的节点")}</td></tr>`;
+        $("totals").textContent =
+          tr("Trace total", "本链合计") +
+          "   " +
+          fmt(active().summary.input) +
+          " " +
+          tr("input", "输入") +
+          "  ·  " +
+          fmt(active().summary.output) +
+          " " +
+          tr("output", "输出");
+        $("expand").textContent = tr("Reset view", "重置视图");
+        if (first) choose(currentVisible ? selected.id : first.id);
+        else
+          $("detail").innerHTML =
+            `<p class="muted">${tr("Reset filters to inspect a span.", "重置筛选即可查看节点详情。")}</p>`;
+      }
+      function render() {
+        document.documentElement.lang = zh ? "zh-CN" : "en";
+        $("lang").textContent = tr("中文", "English");
+        $("local").textContent = tr("Offline report", "离线报告");
+        $("download").innerHTML = icon("down") + tr("Export JSON", "导出 JSON");
+        $("title").textContent = tr("Call tree", "调用链");
+        $("traces").innerHTML =
+          r.traces.length === 1
+            ? `<span class="traceid" title="${active().id}">${traceName(active())}</span>`
+            : `<select id="pick" aria-label="${tr("Select trace", "选择调用链")}">${r.traces.map((t, i) => `<option value="${i}" ${i === traceIndex ? "selected" : ""}>${optionText(t, i)}</option>`).join("")}</select>`;
+        if ($("pick"))
+          $("pick").onchange = (event) => {
+            traceIndex = Number(event.target.value);
+            reset();
+          };
+        $("glass").innerHTML = icon("search");
+        $("query").placeholder = tr("Find span or ID", "搜索名称或 ID");
+        $("query").setAttribute("aria-label", $("query").placeholder);
+        $("footer").innerHTML =
+          "<span>" +
+          tr(
+            "Observed usage only. Cache and reasoning are included in the totals.",
+            "仅统计已观测用量。缓存和推理均已包含在相应总量内。",
+          ) +
+          "</span><span>SpanCensus · v0.1</span>";
+        overview();
+        draw();
+      }
+      function reset() {
+        folded.clear();
+        mode = "all";
+        $("query").value = "";
+        selected =
+          all().find((x) => x.issues.length) ||
+          all().find((x) => x.target) ||
+          all().find((x) => x.counted) ||
+          all()[0];
+        render();
+      }
+      $("rows").onclick = (e) => {
+        const el = e.target.closest("[data-fold]");
+        if (el) {
+          const id = el.dataset.fold;
+          if (folded.has(id)) folded.delete(id);
+          else folded.add(id);
+          selected = lookup(id);
+          draw();
+          document.querySelector('[data-fold="' + id + '"]')?.focus();
+          return;
+        }
+        const row = e.target.closest("[data-id]");
+        if (row) choose(row.dataset.id, true);
+      };
+      $("filters").onclick = (e) => {
+        const el = e.target.closest("button");
+        if (el) {
+          mode = el.dataset.mode;
+          draw();
+        }
+      };
+      $("query").oninput = draw;
+      $("expand").onclick = reset;
+      $("lang").onclick = () => {
+        zh = !zh;
+        render();
+      };
+      $("download").onclick = () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: "application/json" }));
+        a.download = "spancensus.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+      reset();
+    </script>
+  </body>
+</html>
