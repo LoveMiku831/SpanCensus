@@ -40,6 +40,26 @@ def record():
 
 
 class CLITests(unittest.TestCase):
+    def test_live_capture_requires_end_and_recorded_usage_for_gates(self):
+        from spancensus import LiveTracker
+
+        events = []
+        with LiveTracker(on_event=events.append) as live:
+            body = {"messages": [{"role": "tool", "tool_call_id": "key", "content": "text"}]}
+            for _ in range(2):
+                live.finish(live.request(body), {"input_tokens": 100, "output_tokens": 1})
+        for limit, rows, code in (
+            (1, events, 0),
+            (0, events, 1),
+            (1, events[:-1], 1),
+            (1, events[:-2], 1),
+        ):
+            self.assertEqual(
+                run("-", "--format", "live", "--max-replay", str(limit), stdin=json.dumps(rows))[0],
+                code,
+            )
+        self.assertEqual(run("-", "--format", "requests", stdin=json.dumps(events))[0], 2)
+
     def test_replay_budget_requires_complete_request_text(self):
         sample = str(EXAMPLES / "requests.jsonl")
         self.assertEqual(run(sample, "--max-replay", "3023")[0], 0)

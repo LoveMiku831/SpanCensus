@@ -6,9 +6,26 @@
 
 SpanCensus 跟踪工具结果的重复输入，也能找出 OpenTelemetry 和 OpenInference 调用链中重复上报的用量。命令行默认只需 Python 3.11 及以上版本的标准库。
 
-[下载交互演示](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.3.0/demo-0.3.0.html) · [真实数据验证](docs/validation.md)
+[下载交互演示](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.4.0/demo-0.4.0.html) · [真实数据验证](docs/validation.md)
 
 ![跨调用的工具文本追踪和长度模拟](docs/replay.png)
+
+## 实时跟踪工具结果，正文不落盘
+
+在仓库根目录执行 `python -m examples.live live.jsonl`，文件名必须尚未使用。再运行 `python -m spancensus live.jsonl --strict --html report.html`，打开报告可以逐步点击查看结果何时生成、首次进入请求、重复出现、被改写、消失和重新出现。
+
+```python
+from spancensus import LiveTracker
+
+with LiveTracker("capture.jsonl") as live:
+    live.produced("call-1", "原文")
+    ticket = live.request({"messages": [
+        {"role": "tool", "tool_call_id": "call-1", "content": "摘要"}
+    ]})
+    live.finish(ticket, {"input_tokens": 50, "output_tokens": 6})
+```
+
+接入时每条会话使用独立实例，传入实际发送的完整请求和最终用量。日志只保留本地编号、文本大小、相对时间、状态变化和用量等元数据。`--names` 也无法还原正文。详见 [HTTPX 钩子、实时回调和采集边界](docs/accounting.md#live-capture)及 [8 个真实请求的离线回放验证](docs/validation.md#live-transport-replay)。
 
 ## 查看工具结果的重复输入
 

@@ -860,6 +860,60 @@
           scroll-margin: 12px;
         }
       }
+      .evidence {
+        margin-top: 20px;
+        padding: 18px 20px;
+        min-width: 0;
+      }
+      .evidence .row {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .evidence .muted {
+        font-size: 12px;
+      }
+      .events {
+        max-height: 278px;
+        overflow: auto;
+        margin-top: 12px;
+      }
+      .event {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 9px 0;
+        border-top: 1px solid #edf0f6;
+        font-size: 13px;
+      }
+      .event time {
+        width: 98px;
+        color: var(--muted);
+        font: 12px var(--mono);
+      }
+      .event button {
+        font: 500 12px var(--mono);
+        color: #563ac1;
+        border-radius: 6px;
+        background: #f2efff;
+        padding: 5px 8px;
+      }
+      .event button:hover {
+        text-decoration: underline;
+      }
+      .event button.first,
+      .event button.returned {
+        background: #d9f6ef;
+        color: #096855;
+      }
+      .event button.omitted {
+        background: #edf0f7;
+        color: #485972;
+      }
+      .event button.revised {
+        background: #fff0ce;
+        color: #895300;
+      }
       .replaybox {
         display: grid;
         grid-template-columns: minmax(0, 1fr) clamp(305px, 26%, 380px);
@@ -1109,6 +1163,7 @@
     <main class="wrap">
       <section id="overview"></section>
       <section class="replaybox" id="replay" hidden></section>
+      <section class="card evidence" id="lifetime" hidden></section>
       <div class="grid">
         <section class="card">
           <div class="head">
@@ -1185,6 +1240,7 @@
         detail_conflict: "明细超过总量，请核对缓存或推理字段的含义。",
         nested: "嵌套调用用量相同，缺少可对照的响应 ID。两笔暂时保留，请复核。",
         no_usage: "没有发现支持的用量字段。请检查导出配置。",
+        open_capture: "采集尚未结束或文件被截断，请检查末尾的结束事件。",
         usage_gap: "独立汇总与逐次记录不符，请检查缺失或不完整的流式事件。",
       };
       const explain = (key) => (zh ? guides[key] : guide[key]);
@@ -1293,6 +1349,43 @@
       }
       let pageStart = 0,
         limit = 128;
+      function lifecycleView(live) {
+        const panel = $("lifetime");
+        panel.hidden = !live;
+        if (!live) return;
+        const labels = {
+          first: tr("First", "首次"),
+          repeat: tr("Repeat", "重复"),
+          omitted: tr("Omitted", "移除"),
+          returned: tr("Returned", "再次出现"),
+          revised: tr("Changed", "版本切换"),
+        };
+        const tag = (tool, v) => "#" + parseInt(tool, 16) + ".v" + v;
+        const items = live.versions
+          .filter((v) => v.produced_us !== null)
+          .map((v) => [
+            v.produced_us,
+            `<button data-go="${v.tool}">${tr("Produced", "工具返回")} ${tag(v.tool, v.version)}</button><span class="muted">${fmt(v.bytes)} B · ${v.first === null ? tr("Never observed in a request", "未在请求中出现") : tr("First in request ", "首次出现在请求 ") + v.first}${v.partial ? tr(" · incomplete", " · 不完整") : ""}</span>`,
+          ]);
+        for (const q of live.requests) {
+          const moves = q.moves.map(
+            ([action, tool, v]) =>
+              `<button class="${action}" data-go="${tool}">${labels[action]} ${tag(tool, v)}</button>`,
+          );
+          items.push([
+            q.us,
+            `<button data-go="${q.span}">${tr("Request", "请求")} ${q.number}</button> ${moves.join("")}`,
+          ]);
+        }
+        const rows = items
+          .sort((a, b) => a[0] - b[0])
+          .map(([us, html]) => `<div class="event"><time>+${(us / 1000).toFixed(3)} ms</time>${html}</div>`);
+        panel.innerHTML = `<div class="row"><h2>${tr("Tool result lifecycle", "工具结果生命周期")}</h2><span class="muted">${live.closed ? tr("Closed", "已结束") : tr("Open capture", "采集中")} · ${live.unseen} ${tr("unseen", "未进入请求")} · ${live.pending_usage} ${tr("pending usage", "待回传用量")}</span></div><div class="events">${rows.join("")}</div>`;
+        panel.onclick = (e) => {
+          const b = e.target.closest("button[data-go]");
+          if (b) jump(b.dataset.go);
+        };
+      }
       function replayView() {
         const box = $("replay"),
           rep = r.replay;
@@ -1302,6 +1395,7 @@
           h = rep.traces[active().id],
           m = h.summary;
         const observed = rep.mode === "observed";
+        lifecycleView(h.lifecycle);
         const unit =
           rep.tokenizer === "bytes" ? tr("UTF-8 bytes / 4 estimate", "UTF-8 字节数 / 4 粗估") : "o200k_base";
         if (s.counted && !s.pending && !s.overlap && s.input >= whole.first_tokens + whole.repeat_tokens) {
@@ -1348,7 +1442,7 @@
               })
               .join("");
             const title = esc(item.name) + " · " + tr("calls ", "调用 ") + ranges;
-            return `<div class="rprow"><button class="jumplink" title="${title}" data-tool="${item.tool}">${esc(item.name)} <span class="rpmini">#${parseInt(item.tool, 16)}</span></button><div class="rpcells">${cells}</div><span>${fmt(item.tokens)}</span><span>${fmt(item.repeat_calls)}</span><span class="attr">${fmt(item.repeat_tokens)}</span></div>`;
+            return `<div class="rprow"><button class="jumplink" title="${title}" data-tool="${item.tool}">${esc(item.name)} <span class="rpmini">#${parseInt(item.tool, 16)}${item.version ? ".v" + item.version : ""}</span></button><div class="rpcells">${cells}</div><span>${fmt(item.tokens)}</span><span>${fmt(item.repeat_calls)}</span><span class="attr">${fmt(item.repeat_tokens)}</span></div>`;
           })
           .join("");
         const headings = `<div class="rprow headline"><span>${tr("Tool result", "工具结果")}</span><div class="rpcells">${visible.map((c) => "<span>" + c.number + "</span>").join("")}</div><span>${tr("Size", "单次")}</span><span>${tr("Repeats", "重复次数")}</span><span>${tr("Repeated", "重复量")}</span></div>`;

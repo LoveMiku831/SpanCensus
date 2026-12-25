@@ -10,6 +10,7 @@ from .sessions import Run
 
 # Kept separate from rule IDs so CLI consumers can rely on short, stable identifiers.
 GUIDE = {
+    "open_capture": "Live capture is still open or truncated. Check for a final end event.",
     "usage_gap": "Independent totals disagree with the call records. Check for missing or partial stream events.",
     "counted": "A model call with a complete token pair. Equal amounts on separate calls are allowed.",
     "context": "A structural span. Follow its children to see the work performed.",
@@ -229,6 +230,9 @@ def audit(spans: Iterable[Span], *, baseline: Iterable[Span] | None = None) -> d
     traces = [_trace(group) for _, group in groupby(ordered, key=lambda s: s.trace_id)]
     if isinstance(spans, Run):
         for trace in traces:
+            if spans.stats.get("open_capture"):
+                trace["spans"][0]["issues"].append("open_capture")
+                trace["summary"] = _summary(trace["spans"])
             if check := spans.checks.get(trace["id"]):
                 trace["verification"] = check
                 if check["input_gap"] or check["output_gap"]:

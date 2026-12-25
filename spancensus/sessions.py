@@ -82,7 +82,8 @@ class _Session:
         self.nodes = []
         self.tools = {}
         self.calls = {}
-        self.history = Replay("observed" if run.source == "requests" else "inferred", run.encoding)
+        mode = {"requests": "observed", "live": "live"}.get(run.source, "inferred")
+        self.history = Replay(mode, run.encoding)
         self.root = self.add("invoke_agent", run.source, None)
 
     def add(self, operation, name, parent, **usage):
@@ -303,6 +304,44 @@ def _claude(session: _Session, records: list[dict]):
         session.check([sum(pair[i] for pair in totals) for i in (0, 1)])
 
 
+def _normalize_usage(raw):
+    raw = _map(raw)
+    dialect = (
+        "claude"
+        if any(k in raw for k in ("cache_read_input_tokens", "cache_creation_input_tokens"))
+        else "codex"
+    )
+    usage = dict(raw)
+    for current, alias in (
+        ("input_tokens", "prompt_tokens"),
+        ("output_tokens", "completion_tokens"),
+    ):
+        if alias in raw:
+            if current in raw and raw[alias] != raw[current]:
+                raise ValueError("conflicting usage aliases")
+            usage[current] = raw[alias]
+    for key, legacy, detail, target in (
+        (
+            "input_tokens_details",
+            "prompt_tokens_details",
+            "cached_tokens",
+            "cached_input_tokens",
+        ),
+        (
+            "output_tokens_details",
+            "completion_tokens_details",
+            "reasoning_tokens",
+            "reasoning_output_tokens",
+        ),
+    ):
+        details = _map(raw.get(key) or raw.get(legacy) or {})
+        if detail in details:
+            if target in usage and usage[target] != details[detail]:
+                raise ValueError("conflicting usage details")
+            usage[target] = details[detail]
+    return usage, dialect
+
+
 def load_requests(records: Iterable[dict], *, names: bool = False, encoding: str = "bytes") -> Run:
     """Consume complete request snapshots in order without persisting conversation content."""
     run = Run([], "requests", encoding=encoding)
@@ -326,40 +365,7 @@ def load_requests(records: Iterable[dict], *, names: bool = False, encoding: str
         for tool, label, content in _wire_items(row.get("messages", row.get("input"))):
             session.tool(tool, label, None)
             session.result(tool, content)
-        raw = _map(row.get("usage"))
-        dialect = (
-            "claude"
-            if any(k in raw for k in ("cache_read_input_tokens", "cache_creation_input_tokens"))
-            else "codex"
-        )
-        usage = dict(raw)
-        for current, alias in (
-            ("input_tokens", "prompt_tokens"),
-            ("output_tokens", "completion_tokens"),
-        ):
-            if alias in raw:
-                if current in raw and raw[alias] != raw[current]:
-                    raise ValueError("conflicting usage aliases")
-                usage[current] = raw[alias]
-        for key, legacy, detail, target in (
-            (
-                "input_tokens_details",
-                "prompt_tokens_details",
-                "cached_tokens",
-                "cached_input_tokens",
-            ),
-            (
-                "output_tokens_details",
-                "completion_tokens_details",
-                "reasoning_tokens",
-                "reasoning_output_tokens",
-            ),
-        ):
-            details = _map(raw.get(key) or raw.get(legacy) or {})
-            if detail in details:
-                if target in usage and usage[target] != details[detail]:
-                    raise ValueError("conflicting usage details")
-                usage[target] = details[detail]
+        usage, dialect = _normalize_usage(row.get("usage"))
         session.call(row["request_id"], usage, row.get("model"), dialect=dialect)
     if not sessions:
         raise ValueError("empty snapshot stream")
@@ -371,6 +377,10 @@ def load_requests(records: Iterable[dict], *, names: bool = False, encoding: str
 
 def _detect(records):
     kinds = {_key(row.get("type")) for row in records}
+    if "live" in kinds:
+        if kinds != {"live"}:
+            raise ValueError("mixed live and other formats")
+        return "live"
     codex = bool(
         kinds & {"session_meta", "response_item", "event_msg", "token_usage_record", "turn_context"}
     )
@@ -422,6 +432,10 @@ def load_run(
         return Run(parse_export(records, names=names), detected)
     if detected == "requests":
         return load_requests(records, names=names, encoding=encoding)
+    if detected == "live":
+        from .live import load_live
+
+        return load_live(records)
     run = Run([], detected, encoding=encoding)
     for index, rows in enumerate(_group(records, detected), 1):
         session = _Session(run, index, names)

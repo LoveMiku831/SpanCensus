@@ -26,12 +26,12 @@ def _load(path: str, names: bool, source: str = "auto", encoding: str = "bytes")
 def _parser() -> argparse.ArgumentParser:
     cli = argparse.ArgumentParser(
         prog="spancensus",
-        description="Audit OTLP, Codex, Claude Code or complete model request snapshots.",
+        description="Audit OTLP, Codex, Claude Code, full requests or live captures.",
     )
     cli.add_argument("file", help="trace export, or - for stdin")
     cli.add_argument(
         "--format",
-        choices=("auto", "otlp", "codex", "claude", "requests"),
+        choices=("auto", "otlp", "codex", "claude", "requests", "live"),
         default="auto",
         help="candidate format, default auto-detect",
     )

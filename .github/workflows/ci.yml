@@ -34,7 +34,7 @@ jobs:
           python -S -m spancensus examples/claude.jsonl --strict --max-tokens 2600
           python -S -m spancensus examples/requests.jsonl --max-replay 3023
       - name: Install wheel and test dependencies
-        run: python -m pip install ".[otel,dev,tokenizer]"
+        run: python -m pip install ".[otel,dev,tokenizer,httpx]"
       - name: Check formatting and lint
         run: |
           ruff format --check spancensus tests examples scripts
@@ -52,3 +52,6 @@ jobs:
         run: |
           spancensus "$GITHUB_WORKSPACE/examples/agent.jsonl" --names --baseline "$GITHUB_WORKSPACE/examples/baseline.json" --max-growth 600 --html report.html
           grep -q 'gateway.chat' report.html
+          python "$GITHUB_WORKSPACE/examples/live.py" live.jsonl
+          spancensus live.jsonl --format live --strict --html live.html
+          grep -q '"lifecycle"' live.html

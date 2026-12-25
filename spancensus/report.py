@@ -63,6 +63,18 @@ def render_text(report: dict) -> str:
     issues = set()
     for trace in report["traces"]:
         if replay := report.get("replay"):
+            if live := replay["traces"][trace["id"]].get("lifecycle"):
+                lines.append(
+                    f"Lifecycle  {len(live['requests'])} requests / {len(live['versions'])} versions / {live['unseen']} unseen / {live['pending_usage']} pending usage / {'closed' if live['closed'] else 'open'}"
+                )
+                for step in live["requests"]:
+                    moves = ", ".join(
+                        f"{event} #{int(tool, 16)}.v{v}"
+                        for event, tool, v in step["moves"]
+                        if event != "repeat"
+                    )
+                    if moves:
+                        lines.append(f"  request {step['number']}   {moves}")
             items = replay["traces"][trace["id"]]["results"]
             for item in items[:5]:
                 if item["repeat_calls"]:

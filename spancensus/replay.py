@@ -51,6 +51,7 @@ class _Result:
     text_bytes: int
     ranges: list[list[int]] = field(default_factory=list)
     repeats: int = 0
+    version: int | None = None
 
     def include(self, n):
         if not self.ranges:
@@ -67,6 +68,7 @@ class _Result:
 
     def export(self):
         return dict(
+            **({"version": self.version} if self.version is not None else {}),
             tool=self.tool,
             name=self.name,
             tokens=self.size,
@@ -83,7 +85,7 @@ class Replay:
     def __init__(self, mode: str, encoding: str):
         self.mode = mode
         self.encoding = encoding
-        self.count = tokenizer(encoding)
+        self.count = None if mode == "live" else tokenizer(encoding)
         self.results = {}
         self.active = {}
         self.pending = {}
@@ -117,13 +119,20 @@ class Replay:
             size += len(raw)
             digest.update(len(raw).to_bytes(8, "big"))
             digest.update(raw)
-        key = (tool, digest.digest())
+        self.measured(tool, name, digest.digest(), size, lambda: sum(self.count(t) for t in parts))
+
+    def measured(self, tool, name, version, size, count):
+        """Share the replay ledger with captures that only retain local version numbers."""
+        key = (tool, version)
         if key not in self.results:
             if tool in self.seen:
                 self.revisions += 1
             self.seen.add(tool)
-            self.results[key] = _Result(tool, name, sum(self.count(t) for t in parts), size)
-        if tool in self.pending and self.mode == "observed":
+            item = _Result(tool, name, count(), size)
+            if self.mode == "live":
+                item.version = version
+            self.results[key] = item
+        if tool in self.pending and self.mode != "inferred":
             raise ValueError("multiple results for one tool ID within a request")
         self.pending[tool] = self.results[key]
 
@@ -141,7 +150,9 @@ class Replay:
             present = list(self.pending.values())
         self.pending.clear()
         self.last_input = inp
-        if inp is None or sum(item.size for item in present) > inp:
+        if (inp is None and self.mode != "live") or (
+            inp is not None and sum(item.size for item in present) > inp
+        ):
             # Do not allocate an impossible amount or cherry-pick a result to exclude.
             self.excluded += 1
             self.active.clear()
@@ -195,7 +206,7 @@ def summarize(histories, source, encoding):
         for key, value in history["summary"].items():
             totals[key] = totals.get(key, 0) + value
     return {
-        "mode": "observed" if source == "requests" else "inferred",
+        "mode": "observed" if source in ("requests", "live") else "inferred",
         "tokenizer": encoding,
         "summary": totals,
         "traces": histories,

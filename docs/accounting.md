@@ -1,5 +1,35 @@
 # Token accounting
 
+## Live capture
+
+`LiveTracker` represents a single ordered, client-managed conversation. Pass a fresh path for an exclusive-create JSONL file, `on_event=callback` for detached metadata dictionaries, or both. Each event is flushed before the synchronous callback runs. Use `with` to emit the end marker. A running or truncated capture is reviewable and fails strict checks. A partial final JSON line must finish writing before import. I/O, callback and validation exceptions propagate.
+
+1. Call `produced(tool_id, content)` once at tool completion to measure the original, even if the harness never inserts it. This step is optional. A snapshot alone cannot prove when a tool ran.
+2. Call `request(body)` immediately before each attempt, including retries. It returns a local ticket. Accepted requests carry complete Chat or Anthropic `messages` or a Responses `input` array. Never supply deltas, server-held history, branches or merged sessions. A reference via `previous_response_id` or `conversation` is rejected. A missing result means absent from this observed array only.
+3. Call `finish(ticket, usage)` once with numeric provider usage, including final usage for streams. Out-of-order completions do not reorder the timeline. Missing usage keeps the text evidence visible and blocks strict gates. A recorded attempt does not prove delivery or billing.
+
+For buffered JSON requests on a dedicated HTTPX client, install `.[httpx]` and use the hook in place of `request`.
+
+```python
+import httpx
+from spancensus import LiveTracker
+
+def run(url, headers, body):
+    with LiveTracker("capture.jsonl") as live, httpx.Client(
+        event_hooks={"request": [live.httpx_request]}
+    ) as client:
+        response = client.post(url, headers=headers, json=body)
+        response.raise_for_status()
+        live.finish(response.request.extensions["spancensus"], response.json()["usage"])
+        return response
+```
+
+Use `async_httpx_request` for an async client. The hook matches POST paths ending in `/chat/completions`, `/responses` or `/messages`. It leaves responses and streams untouched. Register it after body transformations. Use the direct API for other endpoints.
+
+**Privacy and accuracy.** The tracker reads text in memory. It matches local tool IDs and length-prefixed UTF-8 text blocks using a fresh in-memory key per instance. Neither fingerprints, raw IDs, names, bodies, arguments, URLs nor headers are serialized. Local ordinal and version numbers, relative microseconds, coverage, sizes, movement and usage still reveal patterns. Protect files and callbacks accordingly. This contract does not cover other SDK loggers or process dumps.
+
+`first` counts a version's first inclusion, `repeat` an adjacent inclusion and `returned` an older version seen again. `revised` marks a version switch, including when the original was shortened before sending. `omitted` means no version of that result appeared in the next complete request. The final observation is not an eviction. Exact matching covers supported text blocks only. Other blocks are marked partial or unsupported. Live replay uses the encoding captured at collection time, even without tokenizer packages on the analysis machine. Estimates, cache bounds and provider usage remain separate.
+
 ## Repeated tool text
 
 Tool replay is an attribution within model inputs. It never adds to or subtracts from the model ledger. The request number follows input order, starting at one within each session. A result's first inclusion contributes to `first_tokens`. Only subsequent calls contribute to `repeat_tokens`.

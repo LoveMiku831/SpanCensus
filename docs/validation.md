@@ -69,3 +69,17 @@ python -m scripts.validate --codex-dir /path/to/sessions --before 2026-12-25T08:
 ```
 
 The optional HTML report orders sessions by estimated repeated text and replaces original identifiers. It contains usage metadata and should be kept private. The upstream recordings and the private study report are excluded from release artifacts.
+
+## Live transport replay
+
+Run `python -m scripts.validate_live --wire /path/to/recording.yaml --tokenizer o200k_base` with the validation extra and the [same pinned cassette](https://github.com/pydantic/pydantic-ai/blob/8c7aa67952add9acc986805b649b9e5d6583c577/tests/cassettes/test_tool_search/test_tool_search_eval%5Bopenai-chat%5D.yaml). An HTTPX mock transport receives the original parsed bodies serialized again. It checks body equality and that each request event already exists. Usage arrives in reverse order within each conversation. No model traffic is generated.
+
+| Measure | Direct scan | Live capture |
+|---|---:|---:|
+| Conversations / requests | 4 / 8 | 4 / 8 |
+| Provider input | 2,641 | 2,641 |
+| Versions / repeated appearances | 4 / 2 | 4 / 2 |
+| First / repeated text, o200k_base | 84 / 68 | 84 / 68 |
+| First / repeated text, bytes estimate | 92 / 83 | 92 / 83 |
+
+All eight transport checks passed. No mismatch in per-request order, versions, text sizes or input counts. No recorded tool ID or result string of at least eight characters matched the serialized events. Unit tests separately plant canaries in IDs, headers, messages, tool outputs and usage, then check JSONL, reports and callbacks. These checks cover this fixture and the tested fields. The cassette cannot establish original tool completion times, unseen outputs or live network delivery.
