@@ -24,3 +24,48 @@ python -m spancensus /path/to/claude-stream.jsonl --strict
 ```
 
 The validation command exits successfully when the reader agrees with the independent calculation, including correctly exposing a gap. The last command is expected to exit 1 on this particular stream.
+
+## How much tool text was actually repeated?
+
+We used two independent kinds of evidence. Request snapshots reveal what was sent. Transcript order supports a retention scenario. Mixing those denominators produces misleading savings claims.
+
+### Direct request evidence
+
+We checked the pinned [Pydantic AI OpenAI Chat tool-search recording](https://github.com/pydantic/pydantic-ai/blob/8c7aa67952add9acc986805b649b9e5d6583c577/tests/cassettes/test_tool_search/test_tool_search_eval%5Bopenai-chat%5D.yaml). It has eight recorded requests across four conversations. The validator starts each conversation at its initial single-message request. It compares exact tool-call ID and text pairs in the original message arrays with SpanCensus results, then independently sums provider input counts. No requests were reissued.
+
+| Measurement | Result |
+|---|---:|
+| Reported model input | 2,641 |
+| Distinct text results | 4 |
+| Tool text on first appearances, o200k_base | 84 |
+| Text repeated in later requests, o200k_base | 26 + 42 = **68** |
+| Repeated input as a share of reported input | 2.57% |
+| Repeated text with the default byte heuristic | 83 |
+
+The heuristic overshot by 22.1% relative to standalone tokenization on these two short repeats. Their presence is directly observable. Attribution counts exclude framing, images and token merges across field boundaries. Eight requests cannot establish a typical rate for agents.
+
+### Transcript sensitivity
+
+We counted text blocks in the 63 local rollouts with `o200k_base`. Ninety-nine of the 2,583 result events had non-text parts which were excluded. Eight sessions accounted for all estimated repeats. The table divides pooled repeat tokens by pooled input across all selected sessions. Each scenario stops at the same reset boundaries. The first use is excluded.
+
+| Maximum additional inclusions per result | Estimated share of input |
+|---|---:|
+| 1 | 0.40% |
+| 5 | 1.98% |
+| 10 | 3.89% |
+| Until the next reset | 38.19% |
+
+Under the last scenario, request-level cache counters constrain the portion of estimated repeats outside cache reads to **0.11%–0.78% of all input**. Limiting each text result to 256 tokens would remove 78.70% of repeated tool text in that fixed trajectory. Neither statistic predicts a bill. Changing tool content can change prefix caching, model output quality and the number of subsequent calls. These figures are sensitive to long sessions and unknown context management.
+
+### Reproduce the tool-text checks
+
+Install the validation extra and save the linked upstream YAML locally. The optional tokenizer downloads its public vocabulary on first use. The command does not send text to a model. Use the first command from the repository root.
+
+```sh
+python -m pip install ".[validation]"
+python -m scripts.validate --wire /path/to/recording.yaml --tokenizer o200k_base
+python -m scripts.validate --wire /path/to/recording.yaml --tokenizer bytes
+python -m scripts.validate --codex-dir /path/to/sessions --before 2026-12-25T08:00:00Z --tokenizer o200k_base --codex-html local-study.html
+```
+
+The optional HTML report orders sessions by estimated repeated text and replaces original identifiers. It contains usage metadata and should be kept private. The upstream recordings and the private study report are excluded from release artifacts.

@@ -2,17 +2,42 @@
 
 [English](README.md) · [核对规则](docs/accounting.md) · [参与维护](CONTRIBUTING.md) · [GitHub Actions](https://github.com/LoveMiku831/SpanCensus/actions)
 
-**Agent 的 token 用量突然上涨，究竟是模型多用了，还是同一次调用被记了好几遍？**
+**同一份工具结果，在后面的模型调用里又出现了多少次？**
 
-SpanCensus 从 OpenTelemetry 和 OpenInference 调用链中找出重复用量。它保留每个节点、计入依据和待复核项，支持离线查看、两次运行对比和 CI 预算检查。命令行只需 Python 3.11 及以上版本的标准库。
+SpanCensus 跟踪工具结果的重复输入，也能找出 OpenTelemetry 和 OpenInference 调用链中重复上报的用量。命令行默认只需 Python 3.11 及以上版本的标准库。
 
-![示例展示 SDK 和网关记录了同一笔调用](docs/report.png)
+[下载交互演示](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.3.0/demo-0.3.0.html) · [真实数据验证](docs/validation.md)
 
-## 试跑示例
+![跨调用的工具文本追踪和长度模拟](docs/replay.png)
+
+## 查看工具结果的重复输入
 
 ```sh
 git clone https://github.com/LoveMiku831/SpanCensus.git
 cd SpanCensus
+python -m spancensus examples/requests.jsonl --names --html report-replay.html
+```
+
+在浏览器打开报告并点击“中文”。绿色代表首次进入请求，紫色表示同一工具 ID 的相同文本再次出现。点击色块可以检查对应调用。拖动滑块，模拟在调用过程不变时限制工具结果长度能减少多少重复输入。
+
+完整请求快照可直接核对文本。Codex、Claude Code 会话通常只有事件顺序，只能推算结果保留到压缩、输入缩短或其他可识别的重置边界。OTLP 元数据导出器不记录工具正文，仅用于核对用量。
+
+默认按每个文本块的 UTF-8 字节数除以 4 向上取整。若要重现截图中的分词结果，请运行以下命令。首次使用分词器需联网下载公开词表，正文在本地处理。
+
+```sh
+python -m pip install ".[tokenizer]"
+python -m spancensus examples/requests.jsonl --names --tokenizer o200k_base --max-replay 3631 --html report-replay.html
+```
+
+合成示例中，324 token 的搜索结果又进入了 7 次请求，贡献 2,268 个重复输入 token。重复量已经包含在输入总数里。缓存命中率和后续行为会影响最终费用。
+
+`--max-replay` 只接受完整请求快照，出现推算、缺失或不支持的内容时会拒绝放行。比较时请固定分词器。Python 可用 `audit(load_requests(records))` 在内存中分析请求，无须落盘原文。详见[数据格式](docs/accounting.md#observed-content)。
+
+## 核对重复上报
+
+![示例展示 SDK 和网关记录了同一笔调用](docs/report.png)
+
+```sh
 python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --names --html report.html
 ```
 

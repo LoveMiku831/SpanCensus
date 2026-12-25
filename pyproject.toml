@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spancensus"
-version = "0.2.0"
-description = "Explain double-counted LLM tokens in OpenTelemetry and OpenInference traces."
+version = "0.3.0"
+description = "Trace tool results across model calls and reconcile agent token usage."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -16,6 +16,8 @@ dependencies = []
 
 [project.optional-dependencies]
 otel = ["opentelemetry-sdk>=1.25,<2"]
+tokenizer = ["tiktoken>=0.9,<1"]
+validation = ["PyYAML>=6,<7", "tiktoken>=0.9,<1"]
 dev = ["ruff==0.17.6"]
 
 [project.urls]

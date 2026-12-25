@@ -4,19 +4,62 @@
 [![License MIT](https://img.shields.io/badge/license-MIT-6551ce)](LICENSE)
 [简体中文](README.zh-CN.md) · [Counting rules](docs/accounting.md) · [Contributing](CONTRIBUTING.md)
 
-**Did the agent use more tokens, or did the tracing stack count them twice?**
+**Which tool result keeps showing up in your model inputs?**
 
-SpanCensus reconciles LLM token usage across agent, SDK and gateway spans. Run it on an OTLP JSON export, or attach the optional Python exporter to your existing OpenTelemetry setup. The CLI runs offline with the Python standard library.
+SpanCensus follows tool results through later model calls and separates repeated context from duplicate telemetry. Inspect Codex, Claude Code, complete request snapshots or OTLP exports in a standalone report. The default CLI runs offline with the Python standard library.
 
-![SpanCensus showing the SDK response counted once at the gateway](docs/report.png)
+[Download the interactive demo](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.3.0/demo-0.3.0.html) · [Recorded workload study](docs/validation.md) · [Releases](https://github.com/LoveMiku831/SpanCensus/releases)
 
-## Try the two-run example
+![Tool text by model call and an adjustable output cap](docs/replay.png)
 
-With Python 3.11+ and Git, run the following from a terminal.
+## Find repeated tool inputs
 
 ```sh
 git clone https://github.com/LoveMiku831/SpanCensus.git
 cd SpanCensus
+python -m spancensus examples/requests.jsonl --names --html report-replay.html
+```
+
+Open the file, click a cell to inspect a request, then adjust the length cap. Green marks the first appearance of a result. Purple marks a later appearance with the same tool ID and text. The slider estimates how much repeated context a cap would remove if the sequence of calls stayed fixed.
+
+| Available evidence | What the report can establish |
+|---|---|
+| Complete request snapshots | Match identical text across requests, including disappearance, changes and later returns. |
+| Codex or Claude Code transcript | Estimate retention until compaction, a detected reset or a shrinking input. Actual requests may omit text sooner. |
+| OTLP / OpenInference usage spans | Reconcile counts across layers. The metadata exporter deliberately omits tool bodies. |
+
+The zero-dependency default estimates one token per four UTF-8 bytes, rounded up per text block. For the screenshot's reference tokenizer and a CI limit, run the following. The optional tokenizer downloads its public vocabulary on first use.
+
+```sh
+python -m pip install ".[tokenizer]"
+python -m spancensus examples/requests.jsonl --names --tokenizer o200k_base --max-replay 3631 --html report-replay.html
+```
+
+The **synthetic** fixture has 3,631 repeated tool-text tokens with this encoding. A single 324-token search result accounts for 2,268 across seven later requests. Repeated text already belongs to model input. Cache reads and changes in agent behavior affect the cost of trimming it.
+
+In an [eight-request public recording](docs/validation.md#direct-request-evidence), two tool results recurred for a combined 68 text tokens. The same study shows how strongly a transcript-only estimate depends on assumed retention time.
+
+### Analyze without writing prompt logs
+
+Pass an iterable of dictionaries to Python. Each record contains `session_id`, `request_id`, the full `messages` or `input` array sent on that call and its response `usage`. The [JSONL format](docs/accounting.md#observed-content) also includes `"type":"request"` for CLI discovery.
+
+```python
+from spancensus import audit, load_requests
+
+def measure(requests):
+    run = load_requests(requests, encoding="bytes")
+    return audit(run)["replay"]
+```
+
+This consumes the iterable in order, keeping numeric results and local identifiers in the output. Tool labels are opt-in. Only pass trusted labels when using `names=True`.
+
+## Check for double counting
+
+![SpanCensus showing the SDK response counted once at the gateway](docs/report.png)
+
+With Python 3.11+ in the same checkout, compare two trace exports.
+
+```sh
 python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --names --html report.html
 ```
 
@@ -57,6 +100,9 @@ Read a single OTLP/JSON trace export, collector JSON Lines batches, an array of 
 | Option | Behavior |
 |---|---|
 | `--baseline FILE` | Compare counted usage and overlap separately. Show changed groups by operation and optional name. |
+| `--format auto` | Detect or explicitly require `otlp`, `codex`, `claude` or `requests`. |
+| `--tokenizer NAME` | Select `bytes` or optional `o200k_base` for tool text. |
+| `--max-replay N` | Limit repeated tool text under the selected tokenizer. Fails on inferred history or incomplete text coverage. |
 | `--html FILE` | Write a standalone, searchable English/Chinese call tree with a timeline and a reason for each decision. |
 | `--json` | Emit the full machine-readable report on stdout. Gate diagnostics go to stderr. |
 | `--names` | Include original span names in both inputs. Enable only for trusted labels. |

@@ -1,5 +1,34 @@
 # Token accounting
 
+## Repeated tool text
+
+Tool replay is an attribution within model inputs. It never adds to or subtracts from the model ledger. The request number follows input order, starting at one within each session. A result's first inclusion contributes to `first_tokens`. Only subsequent calls contribute to `repeat_tokens`.
+
+### Observed content
+
+Supply one complete, chronological snapshot per request. Include a unique request ID and a session ID scoped to that conversation. Each input must contain the actual messages sent to the model. Sending only the latest delta, or relying on a server-side conversation ID, cannot establish what the model saw.
+
+```json
+{"type":"request","session_id":"one","request_id":"a","messages":[{"role":"tool","tool_call_id":"t","content":"found 2 matches"}],"usage":{"prompt_tokens":120,"completion_tokens":8}}
+{"type":"request","session_id":"one","request_id":"b","messages":[{"role":"tool","tool_call_id":"t","content":"found 2 matches"}],"usage":{"prompt_tokens":140,"completion_tokens":6}}
+```
+
+Use Chat-style tool messages, Responses `input` arrays with `function_call_output`, or Anthropic user messages with `tool_result` blocks. For native Anthropic usage include the separate cache fields when available. An identical request redelivery is skipped. Conflicting records with the same request ID are rejected. Distinct requests with identical contents still count independently.
+
+Within each session, a result is identified by the tool call ID and a local digest of the ordered, length-prefixed UTF-8 text blocks. A revised or shortened result creates a separate version. Equal text from another tool call does not imply reuse. A disappearance followed by a reappearance leaves a gap in the one-based inclusive `ranges`. The digest is never included in output.
+
+### Inferred retention
+
+For Codex and Claude Code, a tool result enters the next recorded model input. A result preceding its own pending Codex usage record is held until that issuing record has been processed. The simulation retains it across later calls until an observed compaction, abort, rollback, detected branch discontinuity, input shrink or replacement. An input shrink drops earlier results but allows fresh ones. History is isolated by session and recognized agent scope. Unreported trimming and server-side caching are invisible. These scenarios cannot prove payload inclusion.
+
+### Units and coverage
+
+The default `bytes` method rounds each text block's UTF-8 byte length divided by four upward. Optional `o200k_base` counts standalone text with tiktoken. It is a reference encoding and can differ from a provider tokenizer. Neither includes tool schemas, message framing, or image tokens. Calls with unknown input size or a larger candidate tool payload than the input are excluded from attribution. These exclusions and partial blocks are reported explicitly. The `--max-replay` gate requires observed request snapshots without those coverage issues. Session-only estimates cannot authorize a pass. Only like-for-like evidence modes and encodings receive a replay delta.
+
+For a request with input I, cache reads C and repeated tool text R, the portion outside cache reads is between `max(0, R - C)` and `min(R, I - C)`. Compute this once per request over all repeated text together. Missing cache information widens the range to zero through R. Cache writes remain outside reads. Summed bounds are conditional on the selected text sizes and retention model.
+
+The HTML length slider computes `sum(max(0, size - cap) * repeat_calls)` for the active trace. It excludes first inclusions and holds the trajectory fixed. Actual savings require re-running the workload and checking correctness and billing.
+
 ## Native session adapters
 
 The auto-detected Codex adapter selects `token_usage_record.usage` when available in a session, ignores mirrored events and tracks independent thread-counter movement after the first record. A nonzero starting balance can be inherited from another session. Earlier rollouts use `event_msg.token_count.info.last_token_usage`, skipping unchanged cumulative snapshots and inherited compaction snapshots. A missing last usage can be derived from consecutive complete counters. A mixed old/new session uses the native per-response series only.

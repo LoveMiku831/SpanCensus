@@ -1,11 +1,14 @@
 """Adapters for local agent transcripts. Keep native identifiers out of the ledger."""
 
+import hashlib
+import json
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import TextIO
 
 from .ingest import Span, _number, documents, parse_export
+from .replay import Replay, _identity, _wire_items
 
 
 @dataclass
@@ -14,6 +17,8 @@ class Run:
     source: str
     stats: Counter = field(default_factory=Counter)
     checks: dict[str, dict] = field(default_factory=dict)
+    encoding: str = "bytes"
+    histories: dict[str, dict] = field(default_factory=dict)
 
     def __iter__(self) -> Iterator[Span]:
         return iter(self.spans)
@@ -77,6 +82,7 @@ class _Session:
         self.nodes = []
         self.tools = {}
         self.calls = {}
+        self.history = Replay("observed" if run.source == "requests" else "inferred", run.encoding)
         self.root = self.add("invoke_agent", run.source, None)
 
     def add(self, operation, name, parent, **usage):
@@ -94,8 +100,8 @@ class _Session:
         self.nodes.append(node)
         return key
 
-    def call(self, identity, usage, model=None):
-        values = _values(_map(usage), self.run.source)
+    def call(self, identity, usage, model=None, dialect=None):
+        values = _values(_map(usage), dialect or self.run.source)
         if identity and identity in self.calls:
             previous, before = self.calls[identity]
             if any(before.get(k) != v for k, v in values.items()):
@@ -107,6 +113,7 @@ class _Session:
         if total is not None and None not in (values["input"], values["output"]):
             values["conflicting_alias"] = total != values["input"] + values["output"]
         key = self.add("chat", label, self.root, **values)
+        self.history.request(self.nodes[-1])
         if identity:
             self.calls[identity] = key, values
         return key
@@ -120,11 +127,13 @@ class _Session:
             self.tools[identity] = key
         self.run.stats["tools"] += 1
 
-    def result(self, identity):
+    def result(self, identity, content):
         if not identity or identity not in self.tools:
             self.tool(identity, None, None)
             self.run.stats["unlinked_results"] += 1
         self.run.stats["results"] += 1
+        key = self.tools.get(identity, self.nodes[-1].span_id)
+        self.history.result(key, self.nodes[int(key, 16) - 1].name, content)
 
     def check(self, expected, *, skip_first=False):
         """Independently reported totals are checks, never new inference spans."""
@@ -161,6 +170,8 @@ def _codex(session: _Session, records: list[dict]):
         if kind == "turn_context":
             model = p.get("model")
         elif kind == "compacted":
+            session.history.boundary()
+            early.clear()
             stats["compactions"] += 1
             last = _map(p.get("latest_token_usage_record") or {})
             inherited = last.get("thread_token_usage")
@@ -171,9 +182,9 @@ def _codex(session: _Session, records: list[dict]):
             identity = _key(p.get("call_id"))
             # Legacy token_count events may follow the tool result of the issuing call.
             if identity and any(k == identity for k, _ in pending):
-                early.append(identity)
+                early.append((identity, p.get("output")))
             else:
-                session.result(identity)
+                session.result(identity, p.get("output"))
         elif kind == "token_usage_record":
             identity = _key(p.get("response_id"))
             usage = _map(p.get("usage") or {})
@@ -219,15 +230,26 @@ def _codex(session: _Session, records: list[dict]):
             stats["legacy_calls"] += 1
             previous = current
             attach(owner)
-        elif kind == "event_msg" and sub in ("turn_aborted", "task_complete"):
+        elif kind == "response_item" and sub == "compaction":
+            session.history.boundary()
+            early.clear()
+        elif kind == "event_msg" and sub in (
+            "turn_aborted",
+            "thread_rollback",
+            "context_compacted",
+        ):
+            session.history.boundary()
+            early.clear()
+            attach(None)
+        elif kind == "event_msg" and sub == "task_complete":
             attach(None)
         if not pending and early:
-            for identity in early:
-                session.result(identity)
+            for identity, content in early:
+                session.result(identity, content)
             early.clear()
     attach(None)
-    for identity in early:
-        session.result(identity)
+    for identity, content in early:
+        session.result(identity, content)
     if native and comparable and first is not None:
         session.check([a - b for a, b in zip(previous, first, strict=True)], skip_first=True)
 
@@ -239,6 +261,7 @@ def _cumulative(usage):
 def _claude(session: _Session, records: list[dict]):
     totals = []
     seen_results = set()
+    previous_uuid = None
     for row in records:
         kind = row["type"]
         if kind == "result" and row.get("usage"):
@@ -250,10 +273,16 @@ def _claude(session: _Session, records: list[dict]):
             if None not in (values["input"], values["output"]):
                 totals.append((values["input"], values["output"]))
             continue
-        if kind == "system" and row.get("subtype") == "compact_boundary":
+        if (kind == "system" and row.get("subtype") == "compact_boundary") or row.get(
+            "isCompactSummary"
+        ):
             session.run.stats["compactions"] += 1
+            session.history.boundary()
         if kind not in {"assistant", "user"}:
             continue
+        if previous_uuid and "parentUuid" in row and row["parentUuid"] != previous_uuid:
+            session.history.boundary()
+        previous_uuid = row.get("uuid")
         message = _map(row.get("message"))
         owner = None
         if kind == "assistant":
@@ -269,9 +298,75 @@ def _claude(session: _Session, records: list[dict]):
             if kind == "assistant" and block.get("type") == "tool_use":
                 session.tool(_key(block.get("id")), block.get("name"), owner)
             if kind == "user" and block.get("type") == "tool_result":
-                session.result(_key(block.get("tool_use_id")))
+                session.result(_key(block.get("tool_use_id")), block.get("content"))
     if totals:
         session.check([sum(pair[i] for pair in totals) for i in (0, 1)])
+
+
+def load_requests(records: Iterable[dict], *, names: bool = False, encoding: str = "bytes") -> Run:
+    """Consume complete request snapshots in order without persisting conversation content."""
+    run = Run([], "requests", encoding=encoding)
+    seen = {}
+    sessions = {}
+    for row in records:
+        scope = _identity(_map(row).get("session_id"))
+        if row.get("type", "request") != "request":
+            raise ValueError("expected a request snapshot")
+        if scope not in sessions:
+            sessions[scope] = _Session(run, len(sessions) + 1, names)
+        session = sessions[scope]
+        key = (scope, _identity(row.get("request_id")))
+        digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode("ascii")).digest()
+        if key in seen:
+            if seen[key] != digest:
+                raise ValueError("conflicting records share a request ID")
+            session.run.stats["duplicates"] += 1
+            continue
+        seen[key] = digest
+        for tool, label, content in _wire_items(row.get("messages", row.get("input"))):
+            session.tool(tool, label, None)
+            session.result(tool, content)
+        raw = _map(row.get("usage"))
+        dialect = (
+            "claude"
+            if any(k in raw for k in ("cache_read_input_tokens", "cache_creation_input_tokens"))
+            else "codex"
+        )
+        usage = dict(raw)
+        for current, alias in (
+            ("input_tokens", "prompt_tokens"),
+            ("output_tokens", "completion_tokens"),
+        ):
+            if alias in raw:
+                if current in raw and raw[alias] != raw[current]:
+                    raise ValueError("conflicting usage aliases")
+                usage[current] = raw[alias]
+        for key, legacy, detail, target in (
+            (
+                "input_tokens_details",
+                "prompt_tokens_details",
+                "cached_tokens",
+                "cached_input_tokens",
+            ),
+            (
+                "output_tokens_details",
+                "completion_tokens_details",
+                "reasoning_tokens",
+                "reasoning_output_tokens",
+            ),
+        ):
+            details = _map(raw.get(key) or raw.get(legacy) or {})
+            if detail in details:
+                if target in usage and usage[target] != details[detail]:
+                    raise ValueError("conflicting usage details")
+                usage[target] = details[detail]
+        session.call(row["request_id"], usage, row.get("model"), dialect=dialect)
+    if not sessions:
+        raise ValueError("empty snapshot stream")
+    for session in sessions.values():
+        run.spans.extend(session.nodes)
+        run.histories[session.trace] = session.history.export()
+    return run
 
 
 def _detect(records):
@@ -281,8 +376,13 @@ def _detect(records):
     )
     claude = bool(kinds & {"assistant", "user"})
     otlp = any("resourceSpans" in row or "traceId" in row or "spans" in row for row in records)
-    if sum((codex, claude, otlp)) > 1:
+    requests = "request" in kinds
+    if sum((codex, claude, otlp, requests)) > 1:
         raise ValueError("mixed trace formats, split the input before analysis")
+    if requests:
+        if kinds != {"request"}:
+            raise ValueError("every request snapshot must have type request")
+        return "requests"
     if codex:
         return "codex"
     if claude:
@@ -308,7 +408,9 @@ def _group(records, source):
     return groups.values()
 
 
-def load_run(stream: TextIO, *, source: str = "auto", names: bool = False) -> Run:
+def load_run(
+    stream: TextIO, *, source: str = "auto", names: bool = False, encoding: str = "bytes"
+) -> Run:
     """Read one export. Native sessions get file-local sequential trace and span IDs."""
     records = documents(stream)
     if not records:
@@ -318,7 +420,9 @@ def load_run(stream: TextIO, *, source: str = "auto", names: bool = False) -> Ru
         raise ValueError("file content does not match the requested format")
     if detected == "otlp":
         return Run(parse_export(records, names=names), detected)
-    run = Run([], detected)
+    if detected == "requests":
+        return load_requests(records, names=names, encoding=encoding)
+    run = Run([], detected, encoding=encoding)
     for index, rows in enumerate(_group(records, detected), 1):
         session = _Session(run, index, names)
         if detected == "codex":
@@ -327,6 +431,7 @@ def load_run(stream: TextIO, *, source: str = "auto", names: bool = False) -> Ru
             _claude(session, rows)
         if len(session.nodes) > 1:
             run.spans.extend(session.nodes)
+            run.histories[session.trace] = session.history.export()
     if not run.spans:
         raise ValueError("session contains no model calls or tools")
     return run

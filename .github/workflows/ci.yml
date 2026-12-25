@@ -32,8 +32,9 @@ jobs:
           python -S -m spancensus examples/agent.jsonl --strict --max-tokens 6600
           python -S -m spancensus examples/codex.jsonl --strict --max-tokens 11610
           python -S -m spancensus examples/claude.jsonl --strict --max-tokens 2600
+          python -S -m spancensus examples/requests.jsonl --max-replay 3023
       - name: Install wheel and test dependencies
-        run: python -m pip install ".[otel,dev]"
+        run: python -m pip install ".[otel,dev,tokenizer]"
       - name: Check formatting and lint
         run: |
           ruff format --check spancensus tests examples scripts
@@ -42,6 +43,10 @@ jobs:
         run: |
           python -c "from spancensus.otel import CensusExporter"
           python -m unittest discover -s tests -v
+      - name: Verify the tokenizer and replay budget on synthetic text
+        run: |
+          python -m spancensus examples/requests.jsonl --tokenizer o200k_base --max-replay 3631 --json > "$RUNNER_TEMP/replay.json"
+          python -c "import json,sys; assert json.load(open(sys.argv[1]))['replay']['summary']['repeat_tokens'] == 3631" "$RUNNER_TEMP/replay.json"
       - name: Exercise installed command outside the source tree
         working-directory: ${{ runner.temp }}
         run: |

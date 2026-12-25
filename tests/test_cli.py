@@ -40,6 +40,21 @@ def record():
 
 
 class CLITests(unittest.TestCase):
+    def test_replay_budget_requires_complete_request_text(self):
+        sample = str(EXAMPLES / "requests.jsonl")
+        self.assertEqual(run(sample, "--max-replay", "3023")[0], 0)
+        self.assertEqual(run(sample, "--max-replay", "3022")[0], 1)
+        for path in (CURRENT, str(EXAMPLES / "codex.jsonl")):
+            self.assertEqual(run(path, "--max-replay", "999999")[0], 1)
+        row = {
+            "type": "request",
+            "session_id": "s",
+            "request_id": "one",
+            "messages": [{"role": "tool", "tool_call_id": "abc", "content": [{"type": "image"}]}],
+            "usage": {"input_tokens": 10, "output_tokens": 2},
+        }
+        self.assertEqual(run("-", "--max-replay", "100", stdin=json.dumps(row))[0], 1)
+
     def test_auto_detect_native_session_and_reject_wrong_format(self):
         path = str(EXAMPLES / "claude.jsonl")
         code, out, _ = run(path, "--json", "--strict")

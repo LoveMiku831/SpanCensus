@@ -18,6 +18,8 @@ Run the SDK tests with the optional dependency installed. Without it, four integ
 
 For a reporting change, open the generated file offline. Test the Chinese switch, filter to overlapping spans, follow the response link, collapse and restore a branch, export JSON and compare the totals with the terminal. Check a narrow window as well as desktop.
 
+For a replay change, run `python -m spancensus examples/requests.jsonl --names --html report-replay.html --max-replay 3023`. In the default byte mode a limit of 3022 must fail. Check that the slider at zero covers all repeats and the largest cap covers none. Click a result and a request cell to verify their ledger entries. Preserve both observed and inferred cases and never include raw request bodies in a report.
+
 ## Reviewing accounting changes
 
 - Document the source field semantics and whether new counts are additive or subsets.

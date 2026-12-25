@@ -14,3 +14,4 @@ __pycache__/
 !examples/agent.jsonl
 !examples/codex.jsonl
 !examples/claude.jsonl
+!examples/requests.jsonl

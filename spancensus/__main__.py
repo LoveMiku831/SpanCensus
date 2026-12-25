@@ -16,21 +16,22 @@ def _limit(value: str) -> int:
     return int(value)
 
 
-def _load(path: str, names: bool, source: str = "auto"):
+def _load(path: str, names: bool, source: str = "auto", encoding: str = "bytes"):
     if path == "-":
-        return load_run(sys.stdin, names=names, source=source)
+        return load_run(sys.stdin, names=names, source=source, encoding=encoding)
     with Path(path).open(encoding="utf-8-sig") as stream:
-        return load_run(stream, names=names, source=source)
+        return load_run(stream, names=names, source=source, encoding=encoding)
 
 
 def _parser() -> argparse.ArgumentParser:
     cli = argparse.ArgumentParser(
-        prog="spancensus", description="Audit OTLP traces, Codex sessions and Claude Code logs."
+        prog="spancensus",
+        description="Audit OTLP, Codex, Claude Code or complete model request snapshots.",
     )
     cli.add_argument("file", help="trace export, or - for stdin")
     cli.add_argument(
         "--format",
-        choices=("auto", "otlp", "codex", "claude"),
+        choices=("auto", "otlp", "codex", "claude", "requests"),
         default="auto",
         help="candidate format, default auto-detect",
     )
@@ -43,6 +44,18 @@ def _parser() -> argparse.ArgumentParser:
         "--html", type=Path, metavar="FILE", help="also write a standalone interactive HTML report"
     )
     cli.add_argument("--strict", action="store_true", help="fail on any span requiring review")
+    cli.add_argument(
+        "--tokenizer",
+        choices=("bytes", "o200k_base"),
+        default="bytes",
+        help="estimate tool text at 4 UTF-8 bytes/token or use tiktoken (first use downloads vocabulary)",
+    )
+    cli.add_argument(
+        "--max-replay",
+        type=_limit,
+        metavar="N",
+        help="cap repeated tool text tokens in complete request snapshots",
+    )
     cli.add_argument("--max-tokens", type=_limit, metavar="N", help="maximum counted tokens")
     cli.add_argument("--max-overlap", type=_limit, metavar="N", help="maximum duplicate tokens")
     cli.add_argument(
@@ -63,7 +76,18 @@ def _gates(cli, report):
             failures.append(f"{key} {summary[key]} > {limit}")
     if cli.max_growth is not None and report["delta"]["counted"] > cli.max_growth:
         failures.append(f"growth {report['delta']['counted']} > {cli.max_growth}")
-    if cli.strict or any(n is not None for n in (cli.max_growth, cli.max_tokens, cli.max_overlap)):
+    if cli.max_replay is not None:
+        replay = report.get("replay", {})
+        amounts = replay.get("summary", {})
+        if replay.get("mode") != "observed":
+            failures.append("replay limit requires full request snapshots")
+        elif any(amounts[k] for k in ("excluded_calls", "partial_results", "unsupported_results")):
+            failures.append("replay limit requires complete text coverage")
+        elif amounts["repeat_tokens"] > cli.max_replay:
+            failures.append(f"replayed tool tokens {amounts['repeat_tokens']} > {cli.max_replay}")
+    if cli.strict or any(
+        n is not None for n in (cli.max_growth, cli.max_tokens, cli.max_overlap, cli.max_replay)
+    ):
         for label in ("summary", "baseline"):
             data = report[label]
             if data and data["review"]:
@@ -85,8 +109,8 @@ def main(argv=None) -> int:
             for path in (cli.file, cli.baseline):
                 if path and path != "-" and cli.html.exists() and cli.html.samefile(path):
                     parser.error("HTML output must differ from the trace inputs")
-        baseline = _load(cli.baseline, cli.names) if cli.baseline else None
-        report = audit(_load(cli.file, cli.names, cli.format), baseline=baseline)
+        baseline = _load(cli.baseline, cli.names, encoding=cli.tokenizer) if cli.baseline else None
+        report = audit(_load(cli.file, cli.names, cli.format, cli.tokenizer), baseline=baseline)
         failures = _gates(cli, report)
         report["failed_gates"] = failures
         if cli.html:

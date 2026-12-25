@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from itertools import groupby
 
 from .ingest import INFERENCE, WRAPPERS, Span
+from .replay import summarize
 from .sessions import Run
 
 # Kept separate from rule IDs so CLI consumers can rely on short, stable identifiers.
@@ -246,9 +247,14 @@ def audit(spans: Iterable[Span], *, baseline: Iterable[Span] | None = None) -> d
     }
     if isinstance(spans, Run) and spans.source != "otlp":
         report["session"] = {"source": spans.source, **spans.stats}
+        report["replay"] = summarize(spans.histories, spans.source, spans.encoding)
     if baseline is not None:
         previous = audit(baseline)
         before = previous["summary"]
+        if "replay" in previous and "replay" in report:
+            old, new = previous["replay"], report["replay"]
+            if old["mode"] == new["mode"] and old["tokenizer"] == new["tokenizer"]:
+                new["delta"] = new["summary"]["repeat_tokens"] - old["summary"]["repeat_tokens"]
         report["changes"] = _compare(previous["traces"], traces)
         report["baseline"] = before
         report["delta"] = {

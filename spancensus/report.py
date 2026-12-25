@@ -30,8 +30,23 @@ def render_text(report: dict) -> str:
     ]
     if session := report.get("session"):
         lines.append(
-            f"Session    {session['source']} / {session.get('tools', 0)} tools / {session.get('results', 0)} results / {session.get('compactions', 0)} compactions"
+            f"Session    {session['source']} / {session.get('tools', 0)} tools / {session.get('results', 0)} result events / {session.get('compactions', 0)} compactions"
         )
+    if replay := report.get("replay"):
+        summary = replay["summary"]
+        encoding = "UTF-8 bytes/4 estimate" if replay["tokenizer"] == "bytes" else "o200k_base"
+        lines.append(
+            f"Tool text  {replay['mode']} / {encoding} / first {summary['first_tokens']:,} / repeated {summary['repeat_tokens']:,}"
+        )
+        lines.append(
+            f"           {summary['repeat_appearances']:,} repeats / uncached range {summary['uncached_min']:,}..{summary['uncached_max']:,} (within input)"
+        )
+        if "delta" in replay:
+            lines.append(f"           change in repeated text {replay['delta']:+,}")
+        if any(summary[k] for k in ("excluded_calls", "partial_results", "unsupported_results")):
+            lines.append(
+                f"Coverage   {summary['excluded_calls']} calls excluded / {summary['partial_results']} partial / {summary['unsupported_results']} unsupported results"
+            )
     if delta := report["delta"]:
         lines.append(
             "Change     "
@@ -47,6 +62,13 @@ def render_text(report: dict) -> str:
             )
     issues = set()
     for trace in report["traces"]:
+        if replay := report.get("replay"):
+            items = replay["traces"][trace["id"]]["results"]
+            for item in items[:5]:
+                if item["repeat_calls"]:
+                    lines.append(
+                        f"  {trace['id'][-6:]}/{item['tool'][-6:]} {item['name']}   {item['tokens']:,} x {item['repeat_calls']:,} repeats = {item['repeat_tokens']:,}"
+                    )
         check = trace.get("verification")
         if check and (check["input_gap"] or check["output_gap"]):
             lines.append(
