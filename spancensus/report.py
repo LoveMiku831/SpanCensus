@@ -12,12 +12,13 @@ def render_html(report: dict) -> str:
     )
     # The page parses data from a non-executable JSON element. HTML still recognizes closing tags.
     payload = payload.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
-    return (
-        files("spancensus")
-        .joinpath("report.html")
-        .read_text(encoding="utf-8")
-        .replace("__PAYLOAD__", payload)
-    )
+    assets = files("spancensus")
+    template = assets.joinpath("report.html").read_text(encoding="utf-8")
+    # Inline the local assets first. Labels in the JSON must never act as template markers.
+    for extension in ("css", "js"):
+        content = assets.joinpath(f"overview.{extension}").read_text(encoding="utf-8")
+        template = template.replace(f"__OVERVIEW_{extension.upper()}__", content)
+    return template.replace("__PAYLOAD__", payload)
 
 
 def render_text(report: dict) -> str:

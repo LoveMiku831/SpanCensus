@@ -1194,6 +1194,8 @@
           max-height: 290px;
         }
       }
+
+      __OVERVIEW_CSS__
     </style>
   </head>
   <body>
@@ -1206,6 +1208,10 @@
             <circle cx="23" cy="16" r="2.25" fill="#83f4da" /></svg
           >SpanCensus
         </div>
+        <nav id="views" aria-label="Report">
+          <button id="briefBtn" aria-controls="brief" aria-pressed="true"></button>
+          <button id="fullBtn" aria-controls="full" aria-pressed="false"></button>
+        </nav>
         <div class="tools">
           <div class="meta"><i></i><span id="local"></span></div>
           <button class="btn" id="lang"></button><button class="btn" id="download"></button>
@@ -1213,32 +1219,35 @@
       </div>
     </header>
     <main class="wrap">
-      <section id="overview"></section>
-      <section class="card evidence" id="behavior" hidden></section>
-      <section class="replaybox" id="replay" hidden></section>
-      <section class="card evidence" id="lifetime" hidden></section>
-      <div class="grid">
-        <section class="card">
-          <div class="head">
-            <div class="row">
-              <h2 id="title"></h2>
-              <div id="traces"></div>
+      <section id="brief" aria-labelledby="briefBtn"></section>
+      <section id="full" aria-labelledby="fullBtn" hidden>
+        <section id="overview"></section>
+        <section class="card evidence" id="behavior" hidden></section>
+        <section class="replaybox" id="replay" hidden></section>
+        <section class="card evidence" id="lifetime" hidden></section>
+        <div class="grid" id="chain">
+          <section class="card">
+            <div class="head">
+              <div class="row">
+                <h2 id="title"></h2>
+                <div id="traces"></div>
+              </div>
+              <div class="row controls">
+                <div class="tabs" id="filters"></div>
+                <label class="search"><span id="glass"></span><input id="query" type="search" /></label>
+              </div>
             </div>
-            <div class="row controls">
-              <div class="tabs" id="filters"></div>
-              <label class="search"><span id="glass"></span><input id="query" type="search" /></label>
+            <div class="list">
+              <table>
+                <thead id="columns"></thead>
+                <tbody id="rows"></tbody>
+              </table>
             </div>
-          </div>
-          <div class="list">
-            <table>
-              <thead id="columns"></thead>
-              <tbody id="rows"></tbody>
-            </table>
-          </div>
-          <div class="foot row"><span id="totals"></span><button id="expand"></button></div>
-        </section>
-        <aside class="card panel" id="detail" aria-live="polite"></aside>
-      </div>
+            <div class="foot row"><span id="totals"></span><button id="expand"></button></div>
+          </section>
+          <aside class="card panel" id="detail" aria-live="polite"></aside>
+        </div>
+      </section>
       <footer id="footer"></footer>
     </main>
     <script type="application/json" id="data">
@@ -1256,7 +1265,7 @@
         );
       const fmt = (n) => (n == null ? "—" : n.toLocaleString("en-US"));
       const signed = (n) => (n > 0 ? "+" + fmt(n) : fmt(n));
-      let zh = false,
+      let zh = /^zh/i.test(navigator.language),
         traceIndex = 0,
         selected,
         mode = "all";
@@ -1321,9 +1330,9 @@
         const first = r.changes[0];
         const label =
           tr("Largest change", "最大变化") + " · " + esc(first.name) + " " + signed(first.delta.counted);
-        const items = r.changes.map((x) => {
+        const items = r.changes.map((x, i) => {
           const v = x.delta;
-          return `<div><b>${esc(x.name)} · ${esc(x.operation)}</b><span>${fmt(x.before.counted)} → ${fmt(x.after.counted)}  (${signed(v.counted)})</span><span>${tr("Input", "输入")} ${signed(v.input)} · ${tr("Output", "输出")} ${signed(v.output)} · ${tr("Calls", "调用")} ${signed(v.calls)}</span></div>`;
+          return `<div data-group="${i}"><b>${esc(x.name)} · ${esc(x.operation)}</b><span>${fmt(x.before.counted)} → ${fmt(x.after.counted)}  (${signed(v.counted)})</span><span>${tr("Input", "输入")} ${signed(v.input)} · ${tr("Output", "输出")} ${signed(v.output)} · ${tr("Calls", "调用")} ${signed(v.calls)}</span></div>`;
         });
         return `<details class="groups"><summary>${label}</summary>${items.join("")}</details>`;
       }
@@ -1357,7 +1366,7 @@
           ? `<div class="compare"><strong>${tr("Change vs. baseline", "与基线对比")}</strong>${[
               ["raw", tr("Reported", "原始")],
               ["counted", tr("Counted", "计入")],
-              ["overlap", tr("Overlap", "重复")],
+              ["overlap", tr("Overlap", "重复上报")],
               ["pending", tr("Pending", "待核")],
             ]
               .map(([k, label]) => `<span>${label} <strong>${signed(d[k])}</strong></span>`)
@@ -1386,19 +1395,19 @@
             .join("");
         $("overview").innerHTML = `
  <div class="row intro"><div><h1>${tr("Token reconciliation", "Token 用量核对")}</h1><p>${info}</p></div>
- <div class="status ${s.review ? "warn" : ""}">${s.review ? stat(s.review, "span to review", "spans to review", "个节点待复核") : tr("All spans resolved", "全部节点已核对")}</div></div>
+ <div class="status ${s.review || !s.calls ? "warn" : ""}">${s.review ? stat(s.review, "span to review", "spans to review", "个节点待复核") : !s.calls ? tr("No counted calls", "没有可计入的调用") : tr("Usage reconciled", "用量记录已核对")}</div></div>
  <section class="summary card">
  <div class="total"><div class="kicker">${icon("layers")} ${tr("Counted tokens", "计入的 Token")}</div>
  <div class="big">${fmt(s.counted)}</div><div class="change">${change}</div></div>
  <div class="breakdown">
  <div class="row"><h2>${tr(fmt(s.raw) + " tokens reported", "原始合计 " + fmt(s.raw) + " token")}</h2>
- <span class="muted">${fmt(s.overlap)} ${tr("overlapping tokens", "重复 token")}</span></div>
+ <span class="muted">${fmt(s.overlap)} ${tr("overlapping tokens", "重复上报的 token")}</span></div>
  <div class="bar">${parts
    .filter(([k]) => s[k])
    .map(([k, l]) => `<div class="${k}" style="flex:${s[k]}" title="${l} · ${fmt(s[k])}"></div>`)
    .join("")}</div>
  <div class="legend">${parts.map(([k, l]) => `<div><div class="key"><i class="${k}"></i>${l}</div><strong>${fmt(s[k])}</strong></div>`).join("")}</div>
- </div></section>${diff}${changes()}${b && b.review ? `<div class="warn alert">${tr("The baseline has unresolved spans.", "基线包含待复核节点。")}</div>` : ""}${alerts}`;
+ </div></section>${diff}${changes()}${b && (b.review || !b.calls) ? `<div class="warn alert">${tr("Check the baseline for unresolved or missing usage.", "请检查基线中待复核或缺失的用量。")}</div>` : ""}${alerts}`;
       }
       let pageStart = 0,
         limit = 128;
@@ -1469,7 +1478,7 @@
           const links = isLoop
             ? f.pattern.map(pointer).join(" → ") + " … " + pointer(f.tool)
             : (from ? pointer(from) + " → " : "") + pointer(f.tool);
-          return `<div class="event diagnostic"><strong class="${isLoop ? "flag" : ""}">${title}${number}</strong><div class="pointers">${links}</div><span class="hint">${hints[f.kind]}</span></div>`;
+          return `<div class="event diagnostic" data-finding="${f.tool}"><strong class="${isLoop ? "flag" : ""}">${title}${number}</strong><div class="pointers">${links}</div><span class="hint">${hints[f.kind]}</span></div>`;
         }
         const filter = (rule) => {
           panel
@@ -1529,21 +1538,13 @@
           rep = r.replay;
         box.hidden = !rep;
         if (!rep) return;
-        const whole = rep.summary,
-          h = rep.traces[active().id],
-          m = h.summary;
-        const observed = rep.mode === "observed";
+        const h = rep.traces[active().id], m = h.summary;
         lifecycleView(h.lifecycle);
         behaviorView(r.detection?.traces[active().id]);
         const unit =
           rep.tokenizer === "bytes" ? tr("UTF-8 bytes / 4 estimate", "UTF-8 字节数 / 4 粗估") : "o200k_base";
-        if (s.counted && !s.pending && !s.overlap && s.input >= whole.first_tokens + whole.repeat_tokens) {
-          const buckets = [
-            ["other", tr("Other input", "其余输入"), s.input - whole.first_tokens - whole.repeat_tokens],
-            ["fresh", tr("First inclusion", "首次输入"), whole.first_tokens],
-            ["repeated", tr("Repeated text", "重复文本"), whole.repeat_tokens],
-            ["generated", tr("Model output", "模型输出"), s.output],
-          ];
+        if (s.counted && canSplitInput) {
+          const buckets = usageBuckets();
           const headline = observed
             ? tr("Tool text in request inputs", "请求中出现的工具文本")
             : tr("Estimated input composition", "推算的输入构成");
@@ -1555,7 +1556,7 @@
       .join("")}</div>
     <div class="legend">${buckets.map(([k, l, n]) => `<div><div class="key"><i class="${k}"></i>${l}</div><strong>${fmt(n)}</strong></div>`).join("")}</div>`;
         }
-        const width = matchMedia("(max-width:660px)").matches ? 8 : 12;
+        const width = pageWidth();
         const picker =
           r.traces.length < 2
             ? ""
@@ -1577,11 +1578,11 @@
                 const first = n === item.ranges[0]?.[0];
                 const title =
                   "#" + n + " · " + (present ? fmt(item.tokens) + " " + tr("tokens", "个 token") : "—");
-                return `<button data-req="${c.span}" class="${present ? (first ? "new" : "prev") : ""}" aria-label="${title}" title="${title}"></button>`;
+                return `<button data-req="${c.span}" class="${present ? (first ? "new" : "prev") : ""}" aria-label="${esc(item.name)} · ${title}" title="${title}"></button>`;
               })
               .join("");
             const title = esc(item.name) + " · " + tr("calls ", "调用 ") + ranges;
-            return `<div class="rprow"><button class="jumplink" title="${title}" data-tool="${item.tool}">${esc(item.name)} <span class="rpmini">#${parseInt(item.tool, 16)}${item.version ? ".v" + item.version : ""}</span></button><div class="rpcells">${cells}</div><span>${fmt(item.tokens)}</span><span>${fmt(item.repeat_calls)}</span><span class="attr">${fmt(item.repeat_tokens)}</span></div>`;
+            return `<div class="rprow" data-result="${i}"><button class="jumplink" title="${title}" data-tool="${item.tool}">${esc(item.name)} <span class="rpmini">#${parseInt(item.tool, 16)}${item.version ? ".v" + item.version : ""}</span></button><div class="rpcells">${cells}</div><span>${fmt(item.tokens)}</span><span>${fmt(item.repeat_calls)}</span><span class="attr">${fmt(item.repeat_tokens)}</span></div>`;
           })
           .join("");
         const headings = `<div class="rprow headline"><span>${tr("Tool result", "工具结果")}</span><div class="rpcells">${visible.map((c) => "<span>" + c.number + "</span>").join("")}</div><span>${tr("Size", "单次")}</span><span>${tr("Repeats", "重复次数")}</span><span>${tr("Repeated", "重复量")}</span></div>`;
@@ -1604,7 +1605,7 @@
         );
         limit = Math.min(limit, max);
         box.innerHTML = `<article class="card">
- <div class="row"><h2>${tr("Tool results across calls", "工具结果在后续调用中的复用")}</h2><span class="tag ${observed ? "response" : "warn"}">${observed ? tr("Request snapshots", "完整请求快照") : tr("Inferred retention", "推算保留")}</span></div>
+ <div class="row"><h2>${tr("Tool results across calls", "工具结果在后续调用中的复用")}</h2><span class="tag ${observed ? "response" : "warn"}">${observed ? tr("Matched in requests", "请求中已观测") : tr("Inferred retention", "推算保留")}</span></div>
  <div class="rplegend"><strong class="rpcount">${fmt(m.repeat_tokens)}</strong><span class="muted">${tr("repeated input tokens", "重复输入 token")}</span>
  <span class="key"><i class="fresh"></i>${tr("First", "首次")}</span>
  <span class="key"><i class="repeated"></i>${tr("Repeat", "重复")}</span>
@@ -1639,7 +1640,7 @@
         simulate();
         if (pages) {
           $("prev").onclick = () => {
-            pageStart -= width;
+            pageStart = Math.max(0, pageStart - width);
             replayView();
           };
           $("next").onclick = () => {
@@ -1656,8 +1657,7 @@
         if (!r.replay) return "";
         const h = r.replay.traces[active().id];
         const req = h.requests.find((q) => q.span === x.id);
-        if (req)
-          return `<div class="rpfocus">${tr("Call", "调用")} #${req.number} · ${tr("First", "首次")} ${fmt(req.first_tokens)} · ${tr("Repeated", "重复")} ${fmt(req.repeat_tokens)}</div>`;
+        if (req) return requestBreakdown(h, req);
         return h.results
           .filter((y) => y.tool === x.id)
           .map(
@@ -1673,17 +1673,20 @@
           .querySelectorAll("#rows tr[data-id]")
           .forEach((el) => el.classList.toggle("selected", el.dataset.id === id));
         details();
-        if (scroll && matchMedia("(max-width:970px)").matches)
-          $("detail").scrollIntoView({ block: "nearest" });
+        if (scroll && matchMedia("(max-width:970px)").matches) reveal($("detail"));
       }
       function jump(id) {
         folded.clear();
         mode = "all";
         $("query").value = "";
+        selected = lookup(id);
         draw();
-        choose(id);
-        const row = document.querySelector('tr[data-id="' + id + '"]');
-        if (row) row.scrollIntoView({ block: "nearest" });
+        showSelection();
+      }
+      function showSelection() {
+        const row = $("rows").querySelector(".selected");
+        if (row) row.scrollIntoView({ block: "center" });
+        reveal(matchMedia("(max-width:970px)").matches ? $("detail") : $("chain"));
       }
       function details() {
         const x = selected;
@@ -1698,10 +1701,11 @@
           .join(" ");
         $("detail").innerHTML = `<div class="row"><h3>${tr("Span detail", "节点详情")}</h3>${badge(x)}</div>
  <h2>${esc(x.name)}</h2><div class="traceid">${x.id} · ${x.duration_ms == null ? "—" : fmt(x.duration_ms) + " ms"}</div>
+ <button class="link" id="toRow">${tr("Show selected row", "返回选中的调用")}</button>
  <div class="explain ${x.issues.length ? "warn" : x.target ? "response" : ""}">${text}${jumpTo}</div>
  ${replayDetail(x)}
  ${statrow(tr("Reported incl. copies", "原始合计（含副本）"), x.raw)}
- ${statrow(tr("Overlap", "扣除重复"), x.overlap ? -x.overlap : 0)}
+ ${statrow(tr("Overlap", "扣除重复上报"), x.overlap ? -x.overlap : 0)}
  ${x.pending ? statrow(tr("Pending", "待核用量"), -x.pending) : ""}
  ${statrow(tr("Counted here", "本节点计入"), x.counted, "own")}
  <hr><h3>${tr("Per record", "单条记录")}</h3>
@@ -1713,6 +1717,11 @@
  ${statrow(tr("Reasoning", "推理"), x.reasoning, "sub")}
  <hr>${statrow(tr("Counted in subtree", "分支计入合计"), x.tree_input + x.tree_output)}
  ${statrow(tr("Model calls in subtree", "分支模型调用"), x.tree_calls)}`;
+        $("toRow").onclick = () => {
+          const row = $("rows").querySelector(".selected");
+          row?.scrollIntoView({ block: "center" });
+          row?.querySelector(".label").focus({ preventScroll: true });
+        };
         if (target) $("jump").onclick = () => jump(target.id);
       }
       function draw() {
@@ -1720,7 +1729,7 @@
           q = $("query").value.toLowerCase().trim();
         const filters = [
           ["all", tr("All", "全部"), () => true],
-          ["overlap", tr("Overlap", "重复"), (x) => x.overlap > 0],
+          ["overlap", tr("Overlap", "重复上报"), (x) => x.overlap > 0],
           ["review", tr("Review", "待复核"), (x) => x.issues.length],
         ];
         $("filters").innerHTML = filters
@@ -1795,11 +1804,22 @@
           $("detail").innerHTML =
             `<p class="muted">${tr("Reset filters to inspect a span.", "重置筛选即可查看节点详情。")}</p>`;
       }
-      function render() {
+      function renderHeader() {
         document.documentElement.lang = zh ? "zh-CN" : "en";
         $("lang").textContent = tr("中文", "English");
         $("local").textContent = tr("Offline report", "离线报告");
+        $("download").title = tr("Export JSON", "导出 JSON");
         $("download").innerHTML = icon("down") + tr("Export JSON", "导出 JSON");
+        $("footer").innerHTML =
+          "<span>" +
+          tr(
+            "Observed usage only. Cache and reasoning are included in the totals.",
+            "仅统计已观测用量。缓存和推理均已包含在相应总量内。",
+          ) +
+          "</span><span>SpanCensus</span>";
+        updateTabs();
+      }
+      function renderDetails() {
         $("title").textContent = tr("Call tree", "调用链");
         $("traces").innerHTML =
           r.traces.length === 1
@@ -1813,28 +1833,22 @@
         $("glass").innerHTML = icon("search");
         $("query").placeholder = tr("Find span or ID", "搜索名称或 ID");
         $("query").setAttribute("aria-label", $("query").placeholder);
-        $("footer").innerHTML =
-          "<span>" +
-          tr(
-            "Observed usage only. Cache and reasoning are included in the totals.",
-            "仅统计已观测用量。缓存和推理均已包含在相应总量内。",
-          ) +
-          "</span><span>SpanCensus · v0.3</span>";
         overview();
         replayView();
         draw();
       }
-      function reset() {
-        pageStart = 0;
+      function reset({ start = 0, filter = "all", id } = {}) {
+        pageStart = start;
         folded.clear();
-        mode = "all";
+        mode = filter;
         $("query").value = "";
         selected =
+          (id && lookup(id)) ||
           all().find((x) => x.issues.length) ||
           all().find((x) => x.target) ||
           all().find((x) => x.counted) ||
           all()[0];
-        render();
+        renderDetails();
       }
       $("rows").onclick = (e) => {
         const el = e.target.closest("[data-fold]");
@@ -1858,10 +1872,12 @@
         }
       };
       $("query").oninput = draw;
-      $("expand").onclick = reset;
+      $("expand").onclick = () => reset();
       $("lang").onclick = () => {
         zh = !zh;
-        render();
+        renderHeader();
+        briefView();
+        if (selected) renderDetails();
       };
       $("download").onclick = () => {
         const a = document.createElement("a");
@@ -1870,7 +1886,10 @@
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       };
-      reset();
+      __OVERVIEW_JS__
+
+      renderHeader();
+      briefView();
     </script>
   </body>
 </html>

@@ -32,7 +32,7 @@ spancensus = "spancensus.__main__:main"
 packages = ["spancensus"]
 
 [tool.setuptools.package-data]
-spancensus = ["report.html"]
+spancensus = ["report.html", "overview.css", "overview.js"]
 
 [tool.ruff]
 line-length = 100
