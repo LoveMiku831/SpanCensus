@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spancensus"
-version = "0.6.0"
+version = "0.7.0"
 description = "Trace tool results across model calls and reconcile agent token usage."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -33,7 +33,7 @@ spancensus = "spancensus.__main__:main"
 packages = ["spancensus"]
 
 [tool.setuptools.package-data]
-spancensus = ["report.html", "overview.css", "overview.js"]
+spancensus = ["report.html", "overview.css", "overview.js", "card.js"]
 
 [tool.ruff]
 line-length = 100
