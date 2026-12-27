@@ -559,7 +559,79 @@ function coverage() {
   return notes.join(tr(" ", ""));
 }
 
+// The audit never changes. The slider moves only later copies of one result.
+let kept = plan?.keep;
+function trial(action) {
+  const i = plan.trace_index;
+  const index = plan.result_index;
+  const x = historyAt(i).results[index];
+  const name = showTrace(i) + labelFor(x) + " " + localId(x);
+  const share = pct(x.repeat_tokens, measure.repeat_tokens);
+  const n = x.repeat_calls;
+  return `<article class="card suggestion trial">
+    <div class="target">
+      <div class="eyebrow">${icon("aim")}${tr("Try a shorter result", "试着缩短这份结果")}</div>
+      <h2>${tr(
+        `One result was sent ${n === 1 ? "once more" : n + " more times"}`,
+        `同一份结果又发给模型 ${n} 次`,
+      )}</h2>
+      <p>${tr(
+        `${name} · about ${fmt(x.tokens)} tokens per copy, ${fmt(x.repeat_tokens)} in repeats (${share} of all repeats).`,
+        `${name} · 每次约 ${fmt(x.tokens)} 个 Token，共重复输入 ${fmt(x.repeat_tokens)} 个，占全部重复输入的 ${share}。`,
+      )}</p>
+      <button class="primary" ${action({ i, index, x })}>${tr("Trace this result", "查看出现位置")}${icon("arrow")}</button>
+    </div>
+    <div class="control">
+      <label for="keep">${tr("Keep per later copy", "后续每次保留")} <strong><span id="kept"></span> ${tr("tokens", "Token")}</strong></label>
+      <input type="range" id="keep" min="0" max="${x.tokens}" value="${kept}" aria-describedby="trialHint">
+      <div class="scale"><span>0</span><span>${tr("Full length", "原长度")} · ${fmt(x.tokens)}</span></div>
+      <div class="effect"><span>${tr("Estimated reduction", "预计少输入")}</span><output id="cut" for="keep"></output><span>${tr("tokens", "Token")}</span></div>
+      <p id="trialHint">${tr("Keep the first copy and call count fixed. Retest quality and cost.", "首次保留全文，假设调用次数不变。效果和费用需复测。")}</p>
+    </div>
+    <details class="calculation">
+      <summary>${tr("Calculation and cache limits", "怎么算的？缓存有什么影响？")}</summary>
+      <p id="math"></p><p id="cacheRange"></p>
+      <p>${tr(
+        "Cache counts cover whole requests. Rerun the same tasks and compare pass rates, input and output before adopting the change.",
+        "缓存按整次请求统计，缩短结果会改变后续命中情况。请重跑相同任务，比较通过率、输入和输出再决定是否采用。",
+      )}</p>
+    </details>
+  </article>`;
+}
+
+function updateTrial() {
+  const h = historyAt(plan.trace_index);
+  const result = h.results[plan.result_index];
+  kept = Number($("keep").value);
+  const cut = result.tokens - kept;
+  const fewer = cut * result.repeat_calls;
+  $("kept").textContent = fmt(kept);
+  $("keep").setAttribute("aria-valuetext", fmt(kept) + tr(" tokens", " 个 Token"));
+  $("cut").textContent = fmt(fewer);
+  $("math").textContent = `(${fmt(result.tokens)} − ${fmt(kept)}) × ${result.repeat_calls} = ${fmt(fewer)}. ` +
+    tr("Estimated input ", "预计总输入 ") + fmt(s.input) + " → " + fmt(s.input - fewer) + ".";
+  let low = 0, high = 0;
+  for (const [start, end] of result.ranges) {
+    for (let n = Math.max(plan.first_call + 1, start); n <= end; n++) {
+      const q = h.requests[n - 1];
+      low += q.cache_read == null ? 0 : Math.max(0, cut - q.cache_read);
+      high += q.cache_read == null ? cut : Math.min(cut, q.input - q.cache_read);
+    }
+  }
+  const range = low === high ? fmt(low) : fmt(low) + "–" + fmt(high);
+  $("cacheRange").textContent = tr(
+    `Of these, ${range} tokens may have been outside cache reads in the original requests.`,
+    `其中，原请求未命中缓存的部分约为 ${range} 个 Token。`,
+  ) + (plan.unknown_cache_calls ? tr(
+    ` Cache data missing for ${plan.unknown_cache_calls} calls.`,
+    `有 ${plan.unknown_cache_calls} 次调用缺少缓存记录。`,
+  ) : "");
+}
+
 function briefView() {
+  const expanded = $("trialExtra")?.open;
+  const showingMath = $("keep")?.closest(".trial").querySelector("details").open;
+  const primaryTrial = plan?.available && !b && !ranked.pattern;
   const definitionsOpen = $("definitions") && !$("definitions").hidden;
   const targets = [];
   const action = (target) => `data-entry="${targets.push(target) - 1}"`;
@@ -573,15 +645,20 @@ function briefView() {
       : incomplete
         ? tr("Partial coverage", "部分内容未计量")
         : "";
-  const hint = b
+  const hint = demo && primaryTrial
     ? tr(
-        "Compare tasks of similar scope. Token usage alone cannot determine cost.",
-        "请对比工作量相近的任务。仅凭 Token 数不能推算实际费用。",
+        `One result appeared in ${plan.repeat_calls + 1} calls. Move the slider to shorten later copies.`,
+        `同一份结果出现在 ${plan.repeat_calls + 1} 次请求中。拖动下方滑块，试着缩短后续副本。`,
       )
-    : tr(
-        "Compare a similar run to see if usage is high.",
-        "与同类任务对比，才能判断用量是否偏高。",
-      );
+    : b
+      ? tr(
+          "Compare tasks of similar scope. Token usage alone cannot determine cost.",
+          "请对比工作量相近的任务。仅凭 Token 数不能推算实际费用。",
+        )
+      : tr(
+          "Compare a similar run to see if usage is high.",
+          "与同类任务对比，才能判断用量是否偏高。",
+        );
 
   function ranking(entries, field, title, subtitle, glyph) {
     if (!entries.length) return "";
@@ -685,16 +762,23 @@ function briefView() {
       </div>
       ${composition()}
     </article>
-    <article class="card suggestion">
+    ${primaryTrial ? trial(action) : `<article class="card suggestion">
       <div class="pin">${icon("aim")}</div>
       <div><h2><span>${tr("Start here", "建议先查")}</span>${lead}</h2><p>${advice}</p></div>
       <button class="primary" ${action(destination)}>${button}${icon("arrow")}</button>
-    </article>
+    </article>`}
+    ${plan?.available && !primaryTrial ? `<details id="trialExtra"><summary>${tr("Try shortening a repeated result", "试算缩短重复结果的影响")}</summary>${trial(action)}</details>` : ""}
     </div>
     <div class="rankings">${left}${right}</div>
     <div class="basis"><b>${tr("Counting notes", "统计说明")}</b><p>${coverage()}</p>
       <button ${action("overview")}>${tr("Full report", "查看详细报告")}${icon("arrow")}</button>
     </div>`;
+  if ($("keep")) {
+    if ($("trialExtra")) $("trialExtra").open = Boolean(expanded);
+    $("keep").closest(".trial").querySelector("details").open = Boolean(showingMath);
+    $("keep").oninput = updateTrial;
+    updateTrial();
+  }
   $("explainFigures").onclick = () => {
     $("definitions").hidden = !$("definitions").hidden;
     $("explainFigures").setAttribute("aria-expanded", !$("definitions").hidden);

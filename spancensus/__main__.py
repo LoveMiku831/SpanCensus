@@ -7,9 +7,10 @@ import stat
 import sys
 from pathlib import Path
 
+from .advice import plan_replay
 from .audit import audit
 from .detect import RULES
-from .report import render_html, render_text
+from .report import render_html, render_plan, render_text
 from .sessions import load_requests, load_run
 
 
@@ -119,6 +120,12 @@ def _parser() -> argparse.ArgumentParser:
         help="estimate tool text at 4 UTF-8 bytes/token or use tiktoken (first use downloads vocabulary)",
     )
     cli.add_argument(
+        "--what-if",
+        type=_limit,
+        metavar="N",
+        help="estimate keeping up to N tokens per later copy of the top repeated result",
+    )
+    cli.add_argument(
         "--max-replay",
         type=_limit,
         metavar="N",
@@ -217,7 +224,9 @@ def main(argv=None) -> int:
         report = audit(run, baseline=baseline)
         failures = _gates(cli, report)
         report["failed_gates"] = failures
-        default_demo = cli.demo and not cli.json and not cli.html
+        if cli.what_if is not None:
+            report["what_if"] = plan_replay(report, cli.what_if)
+        default_demo = cli.demo and not cli.json and not cli.html and cli.what_if is None
         if default_demo:
             cli.html = Path("spancensus-demo.html")
         if cli.html:
@@ -227,13 +236,17 @@ def main(argv=None) -> int:
                     output.write(html)
             except FileExistsError:
                 parser.error(f"{cli.html} already exists. Choose another path with --html")
-        if cli.demo and not cli.json:
+        if cli.what_if is not None and not cli.json:
+            print(render_plan(report))
+            if cli.html:
+                print(f"Open {cli.html} to inspect the original usage and try another limit.")
+        elif cli.demo and not cli.json:
             replay = report["replay"]["summary"]
             print(
                 f"Synthetic example · {report['summary']['input']:,} input tokens · "
                 f"~{replay['repeat_tokens']:,} from repeated tool results"
             )
-            print(f"Open {cli.html} in a browser and select Call 4.")
+            print(f"Open {cli.html} to try the slider or inspect Call 4.")
         elif cli.latest and cli.html and not cli.json:
             summary = report["summary"]
             print(

@@ -16,19 +16,59 @@
 
 一次调用可能带有许多旧结果。详情默认列出最大的五份，可展开其余来源，逐项查看估算值，定位结果出现在哪次请求中。
 
-## 安装或升级到 v0.7.0
+## 试算缩短一份结果
+
+[打开滑块演示](https://lovemiku831.github.io/SpanCensus/?lang=zh)，或任选下面一条命令。两条命令都不会生成报告文件。
+
+```sh
+python -m spancensus --demo --what-if 128
+python -m spancensus --demo --what-if 128 --json
+```
+
+首页选出重复输入总量最高的一份结果。首次保留全文，后续每次只保留指定长度。示例里，假设其他条件不变，7 × (267 − 128) = **少输入 973 个 Token**。其中原来未命中缓存的部分约为 139 到 973 个。点击「查看出现位置」追溯具体请求。「详细报告」里的滑块则会调整所选调用链中的所有结果。
+
+![单份结果试算和展开的缓存说明](what-if.zh-CN.png)
+
+指定 `--what-if N` 后，JSON 才会增加 `what_if` 字段。Python 中可直接调用 `plan_replay(report, keep=N)`。使用数据前先检查 `available`，无法试算时查看 `reason`。需要完整请求或已结束的实时采集。只有会话日志、用量待核实、归属不明确或文本不完整时，不提供数值预测。试算不会修改请求或改变预算检查结果，摘要卡片仍展示原始统计。
+
+### 实时提醒
+
+```python
+from spancensus import LiveTracker, ReplayBudget
+
+budget = ReplayBudget(10, on_exceed=print)
+with LiveTracker(on_event=budget) as tracker:
+    for _ in range(2):
+        body = {"messages": [{"role": "tool", "tool_call_id": "t", "content": "x" * 48}]}
+        ticket = tracker.request(body)
+        tracker.finish(ticket, {"input_tokens": 100, "output_tokens": 5})
+```
+
+第二次请求带入旧结果，累计重复输入约 12 个 Token，触发一次提醒。每段会话单独创建预算对象。实际接入时，在发送前将完整请求体传给 `request`，拿到最终用量后调用 `finish`。首次超过限额时，同步回调只提供请求序号、累计重复量、限额和内容是否完整的标记。调用方负责处理回调异常。预算提醒不会编辑或取消请求。`budget.partial` 为真时，有部分内容无法计量。要做严格检查，请对完整采集使用 `--max-replay`。
+
+### 验证任务效果
+
+用调整前后的两种方案重跑相同任务，保持模型、工具、验收条件和初始输入一致。每次运行生成一份 JSONL，每行记录一个任务的匿名编号、由独立验收得出的通过情况和实际输入输出量。
+
+```json
+{"case":"parse-01","passed":true,"input":17000,"output":1080}
+```
+
+在源码仓库运行 `python -m examples.compare_runs local/before.jsonl local/after.jsonl`，查看整体通过率、Token 总量、由通过变为失败的任务数及恢复通过的任务数。即使总通过率不变，只要有任务退步，退出码就是 1。数据无效或两边任务不一致时返回 2。上线前逐项复查失败任务，费用另看实际计费和缓存记录。
+
+## 安装或升级到 v0.8.0
 
 使用 Python 3.11 或更高版本。命令行默认只依赖标准库。将 `session.jsonl` 替换为本地日志或导出文件的路径。
 
 ```sh
-python -m pip install --upgrade https://github.com/LoveMiku831/SpanCensus/releases/download/v0.7.0/spancensus-0.7.0-py3-none-any.whl
+python -m pip install --upgrade https://github.com/LoveMiku831/SpanCensus/releases/download/v0.8.0/spancensus-0.8.0-py3-none-any.whl
 python -m spancensus session.jsonl --html report.html
 ```
 
-用浏览器打开 `report.html`。已有的 HTML 文件会保留生成时的界面。升级后，请使用原始输入文件重新生成报告。若要运行下方的完整示例，可获取 [v0.7.0 源码](https://github.com/LoveMiku831/SpanCensus/tree/v0.7.0)。
+用浏览器打开 `report.html`。已有的 HTML 文件会保留生成时的界面。升级后，请使用原始输入文件重新生成报告。若要运行下方的完整示例，可获取 [v0.8.0 源码](https://github.com/LoveMiku831/SpanCensus/tree/v0.8.0)。
 
 ```sh
-git clone --branch v0.7.0 --depth 1 https://github.com/LoveMiku831/SpanCensus.git
+git clone --branch v0.8.0 --depth 1 https://github.com/LoveMiku831/SpanCensus.git
 cd SpanCensus
 ```
 

@@ -1,74 +1,50 @@
 # SpanCensus
 
-[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Download v0.7.0](https://github.com/LoveMiku831/SpanCensus/releases/tag/v0.7.0) · [Release notes](docs/releases/v0.7.0.md#english)
+**Why did one code search show up in eight model calls?** The agent searched once, then sent the result seven more times. SpanCensus shows which earlier tool results took up input, which tools actually ran again, and where the same usage was logged twice.
 
-**Why did my agent use so many tokens?** SpanCensus reads a local Codex or Claude Code session, request log or trace export. It shows what the model read, which tools ran again and where two records counted the same usage. Follow a finding to the exact call in a bilingual offline report.
+**[Try the interactive demo](https://lovemiku831.github.io/SpanCensus/?lang=en)** · [简体中文](README.zh-CN.md) · [Install](#try-it-locally) · [Developer guide](docs/guide.md) · [v0.8.0](https://github.com/LoveMiku831/SpanCensus/releases/tag/v0.8.0)
 
-![In eight synthetic calls, about 3,023 of 17,000 input tokens came from repeated tool results.](docs/summary.png)
+[![In eight synthetic calls, about 3,023 of 17,000 input tokens came from reused tool results. Open the interactive report.](docs/summary.png)](https://lovemiku831.github.io/SpanCensus/?lang=en)
 
-## Investigate an example
+## Try one change
 
-A code search ran once. The agent then sent the same result to the model **seven more times**. At about 267 tokens per copy, that one result accounted for **1,869 repeated input tokens**. Could the later calls use a summary?
+In the synthetic [search example](https://lovemiku831.github.io/SpanCensus/?lang=en), the search result alone accounts for **1,869** of the **3,023** repeated input tokens. Keep it in full the first time. Move the slider to **128** for each later copy.
 
-Expand a question here, even on a phone. All three examples use synthetic data.
+At the same call count, that removes about **973 input tokens**. Open the calculation to see how cache hits affect the estimate. To find the original evidence, select **Trace this result**.
 
-<details>
-<summary><b>Where did the 701 repeated tokens in call 4 come from?</b></summary>
+| What do you want to check? | Try a report | Download for offline use |
+|---|---|---|
+| Which results went into call 4? | [Trace the 701 repeated tokens](https://lovemiku831.github.io/SpanCensus/?lang=en) | [Repeated input](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.8.0/replay-0.8.0.html) |
+| Is the agent stuck? | [Find a two-step loop](https://lovemiku831.github.io/SpanCensus/loop.html?lang=en) | [Tool loop](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.8.0/demo-0.8.0.html) |
+| Why did 21,300 tokens become 6,600? | [See which records overlap](https://lovemiku831.github.io/SpanCensus/baseline.html?lang=en) | [Comparison](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.8.0/baseline-0.8.0.html) |
 
-The fourth call carried the search result (267 tokens), a source file (220) and test output (214). Together they made up about 701 of its 2,750 input tokens. Those 701 are already in the total. Caching and later calls affect any savings.
-
-![Call 4 and its three sources of repeated input](docs/call-4.png)
-
-In the [offline example](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.7.0/replay-0.7.0.html), select **Call 4**, then **search_code**. The highlighted cell shows where that copy entered the request.
-
-</details>
-
-<details>
-<summary><b>Did the agent actually run the tool again?</b></summary>
-
-In a different run, the agent read a file and searched it three times with identical arguments and results. Check whether the agent should stop after an empty search. The log establishes the loop but cannot isolate its token cost.
-
-[See the finding](docs/overview.png) · [Download the loop report](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.7.0/demo-0.7.0.html)
-
-</details>
-
-<details>
-<summary><b>Why did 21,300 reported tokens become 6,600?</b></summary>
-
-The log counted some calls in several places. Subtracting 14,700 duplicate tokens leaves 6,600. Compared with the 6,000-token baseline, all 600 extra tokens came from input to `gateway.chat`. Correcting the log alone does not reduce a bill.
-
-[See the call tree](docs/report.png) · [Download the comparison](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.7.0/baseline-0.7.0.html)
-
-</details>
+These examples use invented data. The demo needs no login, API key or log upload.
 
 ## Try it locally
 
-Use Python 3.11 or newer. No model key, server or third-party runtime dependencies are required.
+Python 3.11+ is enough. The default CLI uses the standard library.
 
 ```sh
-python -m pip install --upgrade https://github.com/LoveMiku831/SpanCensus/releases/download/v0.7.0/spancensus-0.7.0-py3-none-any.whl
+python -m pip install --upgrade https://github.com/LoveMiku831/SpanCensus/releases/download/v0.8.0/spancensus-0.8.0-py3-none-any.whl
 python -m spancensus --demo
 ```
 
-Open `spancensus-demo.html` in your browser. **Overview** explains the numbers. **Detailed report** opens the call tree, filters and evidence. Switch languages at the top.
+Open `spancensus-demo.html`. For a quick estimate without writing a file, run `python -m spancensus --demo --what-if 128`.
 
 ## Inspect your own session
 
-Only `--latest` searches session directories. It reads one recent session across projects, which may still be active. Pass a path to select a specific run.
-
-From this checkout, create the ignored `local/` directory once, then choose **one** command. Elsewhere, use a private directory outside your repository.
+Run one command from a private directory outside your repository. Use a path for a specific task. Only `--latest` searches across projects. It may select an active session.
 
 ```sh
-mkdir local
-spancensus --latest codex --html local/codex.html
-spancensus --latest claude --html local/claude.html
-spancensus path/to/session.jsonl --html local/report.html
+python -m spancensus path/to/session.jsonl --html report.html
+python -m spancensus --latest codex --html report-codex.html
+python -m spancensus --latest claude --html report-claude.html
 ```
 
-Transcripts can only suggest how long text stayed in context. Complete requests show which results were sent. The report labels estimates. For a fair comparison, use `--baseline` with a similar task.
+Codex and Claude Code logs support **estimates** of context retention. Complete requests and live captures show which text actually reappeared. OTLP exports help reconcile duplicate records.
 
-**Sharing a finding?** Preview **Summary card** and copy its text or save a PNG. The card omits names, messages and IDs. Check whether the numbers themselves are sensitive. Keep full HTML reports, JSON and logs private.
+**Sharing a finding?** Use the summary card for a text or PNG preview without names, messages or IDs. Check whether the numbers are sensitive. Keep full reports, exports and logs private.
 
-## Go deeper
+## For developers
 
-[Use CI budgets and capture tools](docs/guide.md) · [Counting rules](docs/accounting.md) · [Recorded workload validation](docs/validation.md) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
+[Set live alerts and compare task outcomes](docs/guide.md#test-a-shorter-result) · [Counting rules](docs/accounting.md) · [Recorded workloads](docs/validation.md) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)

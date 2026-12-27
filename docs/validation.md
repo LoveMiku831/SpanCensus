@@ -2,6 +2,19 @@
 
 The repository ships synthetic examples. The recordings used here stay outside the repository. The CLI inspects session directories only when you pass [`--latest codex` or `--latest claude`](guide.md#read-a-codex-or-claude-code-session). File, stdin and demo modes do not search for sessions. `scripts.validate` uses explicit input paths. `scripts.validate_live --public-tools` downloads the pinned public recordings into memory.
 
+## v0.8.0 release checks
+
+We replayed the [eight recorded requests](#direct-request-evidence) as four separate conversations. A zero-token repeat budget alerted on the first repeat in two conversations. The validator also counted repeats directly from the original call IDs and text. It checked the request number of every alert and the largest contributor in each conversation. All eight transport checks matched. None of the checked identifiers or tool outputs appeared in the serialized events, alerts or plans.
+
+| Method | Observed repeated text, in tokens | Estimated reduction with 16 tokens per later copy |
+|---|---:|---:|
+| Standalone o200k_base | 68 | 36 |
+| UTF-8 bytes divided by four | 83 | 51 |
+
+The first row uses `(26 - 16) + (42 - 16)` across two conversations. No message was changed or sent to a model. This does not measure task completion or bill savings. The [paired comparison example](guide.md#verify-the-outcome) uses independent task outcomes for that follow-up.
+
+The [40 recorded tool traces](#recorded-calls) again matched all 18 interrupted read pairs and 11 explicit misses. The scheduled and manually dispatched CI runs check these traces and the pinned eight-request recording on Python 3.12. The workflow checks the recording's SHA256 before loading it.
+
 ## v0.7.0 release checks
 
 The public Claude Code stream linked below was placed in an isolated `CLAUDE_CONFIG_DIR/projects/<project>/` alongside an older invalid file and an ignored `agent-*` file. Running `--latest claude --json --html local/claude.html` produced the same audit as passing the stream explicitly. The JSON embedded in the HTML matched both. The 27 calls retained the known 10,937-token output gap and `--strict` exited 1 as expected.

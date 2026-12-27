@@ -6,7 +6,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from spancensus import LiveTracker, audit, load_run
+from spancensus import LiveTracker, ReplayBudget, audit, load_run, plan_replay
 
 
 def check_wire(path, encoding):
@@ -28,6 +28,13 @@ def check_wire(path, encoding):
     counts = Counter(sessions=len(groups))
     for group in groups:
         events, expected, seen = [], [], {}
+        alerts = []
+        budget = ReplayBudget(0, alerts.append)
+
+        def record(event, events=events, budget=budget):
+            events.append(event)
+            budget(event)
+
         protected = set()
         pending = []
 
@@ -42,7 +49,7 @@ def check_wire(path, encoding):
             return httpx.Response(200, json={"usage": usage})
 
         with (
-            LiveTracker(encoding=encoding, on_event=events.append) as rec,
+            LiveTracker(encoding=encoding, on_event=record) as rec,
             httpx.Client(
                 transport=httpx.MockTransport(intercept),
                 event_hooks={"request": [rec.httpx_request]},
@@ -90,15 +97,26 @@ def check_wire(path, encoding):
         ]
         repeated = first_tokens = appearances = 0
         prior = set()
-        for entries in expected:
+        repeats_by_result = Counter()
+        first_alert = None
+        for number, entries in enumerate(expected, 1):
             for k, v, size, _ in entries:
                 if (k, v) in prior:
                     appearances += 1
                     repeated += size
+                    repeats_by_result[k, v, size] += 1
+                    first_alert = first_alert or number
                 else:
                     first_tokens += size
                 prior.add((k, v))
         totals = history["summary"]
+        trial = plan_replay(report, 16)
+        reduction = 0
+        if repeats_by_result:
+            target = max(repeats_by_result, key=lambda x: x[2] * repeats_by_result[x])
+            reduction = max(0, target[2] - 16) * repeats_by_result[target]
+        counts["budget_alerts"] += len(alerts)
+        counts["projected_reduction_at_16"] += trial.get("fewer_tokens", 0)
         counts["requests"] += len(expected)
         counts["first_tokens"] += first_tokens
         counts["repeated_tokens"] += repeated
@@ -107,6 +125,10 @@ def check_wire(path, encoding):
         counts["input"] += report["summary"]["input"]
         counts["mismatch"] += int(
             expected != observed
+            or budget.used != repeated
+            or [a["request"] for a in alerts] != ([first_alert] if first_alert else [])
+            or trial["available"] != bool(repeated)
+            or trial.get("fewer_tokens", 0) != reduction
             or repeated != totals["repeat_tokens"]
             or first_tokens != totals["first_tokens"]
             or appearances != totals["repeat_appearances"]
@@ -115,7 +137,8 @@ def check_wire(path, encoding):
             or report["summary"]["review"]
             or totals["excluded_calls"]
         )
-        counts["leaks"] += sum(json.dumps(s)[1:-1] in raw for s in protected if len(s) >= 8)
+        outputs = raw + json.dumps([alerts, trial])
+        counts["leaks"] += sum(json.dumps(s)[1:-1] in outputs for s in protected if len(s) >= 8)
     if not groups:
         raise ValueError("empty recording")
     return counts
