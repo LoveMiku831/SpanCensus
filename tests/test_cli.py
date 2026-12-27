@@ -170,6 +170,27 @@ class CLITests(unittest.TestCase):
             self.assertNotIn("__PAYLOAD__", html)
             self.assertNotIn("private-message", html)
 
+    def test_offline_views_share_the_unchanged_audit(self):
+        raw = record()
+        raw["name"] = "__OVERVIEW_JS__ & __OVERVIEW_CSS__"
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "report.html"
+            code, out, err = run(
+                "-", "--names", "--json", "--html", str(path), stdin=json.dumps(raw)
+            )
+            self.assertEqual((code, err), (0, ""))
+            html = path.read_text(encoding="utf8")
+        head, rest = html.split('<script type="application/json" id="data">')
+        payload, script = rest.split("</script>", 1)
+        self.assertEqual(json.loads(payload)["report"], json.loads(out))
+        self.assertEqual(json.loads(out)["traces"][0]["spans"][0]["name"], raw["name"])
+        self.assertNotIn("__OVERVIEW_", head + script)
+        self.assertIn('id="brief"', head)
+        self.assertIn('id="full"', head)
+        self.assertIn("function briefView(", script)
+        self.assertNotIn("<script src=", html)
+        self.assertNotIn('rel="stylesheet"', html)
+
     def test_review_blocks_all_budgets_even_when_under_limit(self):
         raw = record()
         del raw["attributes"]["gen_ai.usage.output_tokens"]

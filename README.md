@@ -8,9 +8,19 @@
 
 SpanCensus separates repeated context, repeated tool executions and duplicate telemetry. Capture tool lifetimes without storing text, inspect Codex, Claude Code or full requests, and audit OTLP in a standalone report. The default CLI runs offline with the Python standard library.
 
-[Download the interactive demo](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.5.0/demo-0.5.0.html) · [Recorded workload study](docs/validation.md) · [Releases](https://github.com/LoveMiku831/SpanCensus/releases)
+[Download the earlier v0.5.0 demo](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.5.0/demo-0.5.0.html) · [Recorded workload study](docs/validation.md) · [Releases](https://github.com/LoveMiku831/SpanCensus/releases)
 
-![A stable two-step cycle, repeated reads and zero-result searches](docs/detection.png)
+![Overview of input usage and a repeated two-step cycle](docs/overview.png)
+
+## Start with a finding
+
+New HTML reports open on **Overview**. See what the model read and generated, which figures are estimates, and where to start investigating. Without a comparable baseline, the breakdown alone cannot establish whether usage is unusually high. Select **How to read this** for a short explanation of the terms.
+
+- Select the suggested check or a ranked row to open **Detailed report** at the relevant evidence. Each list shows up to five entries across all traces.
+- In a call's details, select a repeated result to find the corresponding request in the matrix. Use **Overview** to return.
+- Open **Detailed report** directly for the full tree, accounting decisions, behavior filters and length simulator. Both views share the same audit. Export JSON always includes the complete run.
+
+The report starts in Chinese for Chinese browser locales and English otherwise. You can switch languages in the header. Generate a fresh report from this checkout to try the examples below.
 
 ## Try a loop detector
 
@@ -22,7 +32,7 @@ python -m spancensus live.jsonl --html report.html
 python -m spancensus live.jsonl --fail-on loop --fail-on repeated-empty-search
 ```
 
-The last command intentionally exits 1. The synthetic agent alternates Read and Grep three times. The report shows one loop, two repeated reads and three explicit misses. Select a pattern and click the numbered tool spans to inspect the evidence. Single misses can be useful. Only selected rules affect the gate.
+The last command intentionally exits 1. The synthetic agent alternates Read and Grep three times. Select **Find the loop** to highlight the sequence. Click the numbered tool spans to inspect the evidence. The **All** filter shows one loop, two repeated reads and three explicit misses. Single misses can be useful. Only selected rules affect the gate.
 
 A [check on 40 recorded tasks](docs/validation.md#tool-behavior) matched 18 read pairs separated by other operations and 11 empty searches. Potential state changes keep those read pairs out of the repeated-read gate. The [rules and limits](docs/accounting.md#tool-behavior) explain coverage and parallel calls.
 
@@ -51,7 +61,9 @@ cd SpanCensus
 python -m spancensus examples/requests.jsonl --names --html report-replay.html
 ```
 
-Open the file, click a cell to inspect a request, then adjust the length cap. Green marks the first appearance of a result. Purple marks a later appearance with the same tool ID and text. The slider estimates how much repeated context a cap would remove if the sequence of calls stayed fixed.
+Open the file. The default estimate attributes 3,023 of 17,000 input tokens to repeated tool results. Choose **Call 4**. Its estimated 701 repeated tokens come from three results of 267, 220 and 214 tokens. Select `search_code` to locate its cell in the matrix.
+
+Click a cell to inspect a request, then adjust the length cap. Green marks the first appearance of a result. Purple marks a later appearance with the same tool ID and text. The slider estimates how much repeated context a cap would remove if the sequence of calls stayed fixed.
 
 | Available evidence | What the report can establish |
 |---|---|
@@ -59,7 +71,7 @@ Open the file, click a cell to inspect a request, then adjust the length cap. Gr
 | Codex or Claude Code transcript | Estimate retention until compaction, a detected reset or a shrinking input. Actual requests may omit text sooner. |
 | OTLP / OpenInference usage spans | Reconcile counts across layers. The metadata exporter deliberately omits tool bodies. |
 
-The zero-dependency default estimates one token per four UTF-8 bytes, rounded up per text block. For the screenshot's reference tokenizer and a CI limit, run the following. The optional tokenizer downloads its public vocabulary on first use.
+The zero-dependency default estimates one token per four UTF-8 bytes, rounded up per text block. To check the same fixture with a different tokenizer and a CI limit, run the following. The optional tokenizer downloads its public vocabulary on first use.
 
 ```sh
 python -m pip install ".[tokenizer]"
@@ -94,7 +106,7 @@ With Python 3.11+ in the same checkout, compare two trace exports.
 python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --names --html report.html
 ```
 
-Open `report.html` in your browser. Follow **Counted in gateway.chat** from the SDK span and expand **Largest change**.
+Open `report.html` and choose **Compare calls** to see what changed. From **Overview**, select `sdk.chat` in the duplicate records list and follow **Counted in gateway.chat**.
 
 | Synthetic PR review | Baseline | Current | Change |
 |---|---:|---:|---:|
@@ -134,7 +146,7 @@ Read a single OTLP/JSON trace export, collector JSON Lines batches, an array of 
 | `--format auto` | Detect or explicitly require `otlp`, `codex`, `claude` or `requests`. |
 | `--tokenizer NAME` | Select `bytes` or optional `o200k_base` for tool text. |
 | `--max-replay N` | Limit repeated tool text under the selected tokenizer. Fails on inferred history or incomplete text coverage. |
-| `--html FILE` | Write a standalone, searchable English/Chinese call tree with a timeline and a reason for each decision. |
+| `--html FILE` | Generate a standalone bilingual overview with links to the searchable call tree and evidence. |
 | `--json` | Emit the full machine-readable report on stdout. Gate diagnostics go to stderr. |
 | `--names` | Include original span names in both inputs. Enable only for trusted labels. |
 | `--strict` | Fail if either file needs review or contains no counted calls. |

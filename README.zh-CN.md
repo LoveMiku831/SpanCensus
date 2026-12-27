@@ -6,9 +6,19 @@
 
 SpanCensus 分别统计上下文复用、工具重复执行和遥测重复上报。它可以在不保存正文的情况下跟踪工具结果，检查 Codex、Claude Code 和完整请求，核对 OTLP 用量。命令行默认只需 Python 3.11 及以上版本的标准库。
 
-[下载交互演示](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.5.0/demo-0.5.0.html) · [真实数据验证](docs/validation.md)
+[下载 v0.5.0 旧版演示](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.5.0/demo-0.5.0.html) · [真实数据验证](docs/validation.md)
 
-![循环、重复读取和零命中搜索的可点击证据](docs/detection.png)
+![用量解读显示输入占比和重复三轮的操作](docs/overview.png)
+
+## 从用量找到具体操作
+
+新生成的 HTML 默认打开**用量解读**。首屏说明输入和输出各占多少、建议先查哪一步，并标明哪些数字来自推算。没有提供同类任务作对比时，单次用量只能说明分布。点击「怎么看这些数字」可查看术语解释。
+
+- 点击建议按钮或排行榜中的一行，进入**详细报告**，定位到具体调用、工具结果、重复上报或待核记录。排行榜按整份报告汇总，各列出最多五项。
+- 在调用详情中，点击一份重复输入的结果，可回到复用矩阵，查看它出现在哪些请求中。点击顶部「用量解读」即可返回。
+- 也可直接进入「详细报告」查看完整调用链、核对依据、工具行为与长度模拟。两种视图使用同一份数据。导出 JSON 包含整次分析。
+
+报告根据浏览器语言默认显示中文或英文，随时可以切换。下方示例需要用当前源码重新生成。
 
 ## 运行调用循环示例
 
@@ -20,7 +30,7 @@ python -m spancensus live.jsonl --html report.html
 python -m spancensus live.jsonl --fail-on loop --fail-on repeated-empty-search
 ```
 
-示例交替执行三轮 Read 和 Grep，最后一条命令按预期返回 1。报告中有 1 个循环、2 次重复读取和 3 次明确零命中，点击编号可以查看对应调用。单次零命中可能符合预期，只有主动选择的规则才影响门禁。
+示例交替执行三轮 Read 和 Grep，最后一条命令按预期返回 1。点击「定位循环」会选中这段操作，点击编号查看具体调用。在「工具调用行为」中切回「全部」，可以查看 1 个循环、2 次重复读取和 3 次明确零命中。单次零命中可能符合预期，只有主动选择的规则才影响门禁。
 
 [40 条公开轨迹](docs/validation.md#tool-behavior)中，18 对间隔后重读和 11 次零命中均与独立核对一致。中间可能发生状态变化的重读只提示复查。可按需启用 `--fail-on repeated-read`、`empty-search`、`repeated-empty-search`、`search-streak` 或 `loop`。详见[判断条件和覆盖范围](docs/accounting.md#tool-behavior)。
 
@@ -49,11 +59,13 @@ cd SpanCensus
 python -m spancensus examples/requests.jsonl --names --html report-replay.html
 ```
 
-在浏览器打开报告并点击“中文”。绿色代表首次进入请求，紫色表示同一工具 ID 的相同文本再次出现。点击色块可以检查对应调用。拖动滑块，模拟在调用过程不变时限制工具结果长度能减少多少重复输入。
+用浏览器打开报告。默认估算下，17,000 个输入 Token 中约有 3,023 个来自重复发送的工具结果。选择「第 4 次调用」，可以看到其中约 701 个重复输入 Token 来自三份旧结果，分别为 267、220 和 214 个。点击 `search_code` 可定位到矩阵中的对应色块。
+
+绿色代表首次进入请求，紫色表示同一工具 ID 的相同文本再次出现。点击色块可以检查对应调用。拖动滑块，模拟在调用过程不变时限制工具结果长度能减少多少重复输入。
 
 完整请求快照可直接核对文本。Codex、Claude Code 会话通常只有事件顺序，只能推算结果保留到压缩、输入缩短或其他可识别的重置边界。OTLP 元数据导出器不记录工具正文，仅用于核对用量。
 
-默认按每个文本块的 UTF-8 字节数除以 4 向上取整。若要重现截图中的分词结果，请运行以下命令。首次使用分词器需联网下载公开词表，正文在本地处理。
+默认按每个文本块的 UTF-8 字节数除以 4 向上取整。若要用另一种分词方式核对同一示例，请运行以下命令。首次使用分词器需联网下载公开词表，正文在本地处理。
 
 ```sh
 python -m pip install ".[tokenizer]"
@@ -72,7 +84,7 @@ python -m spancensus examples/requests.jsonl --names --tokenizer o200k_base --ma
 python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --names --html report.html
 ```
 
-用浏览器打开 `report.html`，点击右上角“中文”。选择 `sdk.chat`，再点击详情里的 `gateway.chat`，就能看到这笔用量最终计入了哪个节点。展开“最大变化”可以查看输入、输出和调用次数的变化。
+打开报告，点击「展开变化明细」查看输入、输出和调用次数的变化。也可在「用量解读」的重复上报列表中选择 `sdk.chat`，再点击详情里的 `gateway.chat`，查看这笔用量最终计入了哪个节点。
 
 | 同一份合成代码审查任务 | 基线 | 本次 | 差额 |
 |---|---:|---:|---:|

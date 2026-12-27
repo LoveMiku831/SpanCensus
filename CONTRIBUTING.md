@@ -16,7 +16,9 @@ python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --na
 
 Run the SDK tests with the optional dependency installed. Without it, four integration tests skip. No model credentials are needed.
 
-For a reporting change, open the generated file offline. Test the Chinese switch, filter to overlapping spans, follow the response link, collapse and restore a branch, export JSON and compare the totals with the terminal. Check a narrow window as well as desktop.
+For a reporting change, open the generated file offline. The optional browser checks use synthetic examples and an offline Chromium context. In a test environment with Playwright and Chromium installed, run `python -m scripts.check_report` from the project root. The checks exercise navigation across traces and pages, compare the exported JSON with the audit, and cover missing records and inferred text. The CLI and the generated HTML need no browser automation dependencies.
+
+Open **Detailed report** to inspect the full tree. Test the Chinese switch, filter to overlapping spans, follow the response link, collapse and restore a branch, export JSON and compare the totals with the terminal. Check a narrow window as well as desktop.
 
 For a replay change, run `python -m spancensus examples/requests.jsonl --names --html report-replay.html --max-replay 3023`. In the default byte mode a limit of 3022 must fail. Check that the slider at zero covers all repeats and the largest cap covers none. Click a result and a request cell to verify their ledger entries. Preserve both observed and inferred cases and never include raw request bodies in a report.
 
