@@ -85,6 +85,18 @@ def run(browser, width, height):
     p.click("#explainFigures")
     assert "17.8%" in p.inner_text(".finding")
     assert "61.8%" in p.inner_text(".suggestion")
+    assert p.input_value("#keep") == "128"
+    p.click(".calculation summary")
+    assert p.inner_text("#cut") == "973"
+    assert "16,027" in p.inner_text("#math")
+    assert "139–973" in p.inner_text("#cacheRange")
+    p.locator("#keep").press("Home")
+    assert p.inner_text("#cut") == "1,869"
+    p.click("#lang")
+    assert "15,131" in p.inner_text("#math")
+    p.locator("#keep").press("End")
+    assert p.inner_text("#cut") == "0"
+    p.click("#lang")
     p.click(".primary")
     assert "search_code" in p.inner_text("#replay .located")
     p.locator(".located .prev").first.click()
@@ -224,6 +236,7 @@ def run(browser, width, height):
     assert partial["replay"]["summary"]["repeat_tokens"] == 20
     p = view(partial)
     assert "部分内容未计量" in p.inner_text("#brief")
+    assert not p.locator("#keep").count()
     assert "6.7%" not in p.inner_text(".finding")
     assert "同一份结果" not in p.inner_text(".suggestion")
     p.click("#previewCard")

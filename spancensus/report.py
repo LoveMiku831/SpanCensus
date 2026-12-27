@@ -3,12 +3,20 @@
 import json
 from importlib.resources import files
 
+from .advice import plan_replay
 from .audit import GUIDE
 
 
 def render_html(report: dict, *, demo: bool = False) -> str:
     payload = json.dumps(
-        {"report": report, "guide": GUIDE, "demo": demo}, ensure_ascii=True, separators=(",", ":")
+        {
+            "report": report,
+            "guide": GUIDE,
+            "demo": demo,
+            "plan": report.get("what_if") or plan_replay(report),
+        },
+        ensure_ascii=True,
+        separators=(",", ":"),
     )
     # The page parses data from a non-executable JSON element. HTML still recognizes closing tags.
     payload = payload.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
@@ -22,6 +30,25 @@ def render_html(report: dict, *, demo: bool = False) -> str:
         "__CARD_JS__", assets.joinpath("card.js").read_text(encoding="utf-8")
     )
     return template.replace("__PAYLOAD__", payload)
+
+
+def render_plan(report: dict) -> str:
+    plan = report["what_if"]
+    if not plan["available"]:
+        return f"Estimate unavailable: {plan['reason']}."
+    return "\n".join(
+        [
+            f"Trace {plan['trace_index'] + 1} / first seen in call {plan['first_call']} / "
+            f"result {plan['result_index'] + 1} in the repeat ranking",
+            f"Keep the first copy. Limit {plan['repeat_calls']} later copies from "
+            f"{plan['tokens_per_copy']:,} to {plan['keep']:,} tokens each.",
+            f"Estimated input {report['summary']['input']:,} -> {plan['projected_input']:,} "
+            f"({plan['fewer_tokens']:,} fewer tokens at fixed calls).",
+            f"Of those, {plan['uncached_min']:,}..{plan['uncached_max']:,} may have been outside cache reads "
+            f"({plan['unknown_cache_calls']} calls with unknown cache usage).",
+            "Rerun the task to check quality and cache effects before estimating cost.",
+        ]
+    )
 
 
 def render_text(report: dict) -> str:

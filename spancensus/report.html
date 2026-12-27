@@ -1270,7 +1270,7 @@
     <script>
       "use strict";
       const $ = (id) => document.getElementById(id);
-      const { report: r, guide, demo } = JSON.parse($("data").textContent);
+      const { report: r, guide, demo, plan } = JSON.parse($("data").textContent);
       const { summary: s, baseline: b, delta: d } = r;
       const esc = (value) =>
         String(value).replace(
@@ -1279,7 +1279,9 @@
         );
       const fmt = (n) => (n == null ? "—" : n.toLocaleString("en-US"));
       const signed = (n) => (n > 0 ? "+" + fmt(n) : fmt(n));
-      let zh = /^zh/i.test(navigator.language),
+      const showcase = document.getElementById("examples");
+      const language = showcase && new URLSearchParams(location.search).get("lang");
+      let zh = language === "zh" || (language !== "en" && /^zh/i.test(navigator.language)),
         traceIndex = 0,
         selected,
         mode = "all";
@@ -1821,7 +1823,14 @@
       function renderHeader() {
         document.documentElement.lang = zh ? "zh-CN" : "en";
         $("lang").textContent = tr("中文", "English");
-        $("local").textContent = tr("Offline report", "离线报告");
+        $("local").textContent = showcase ? tr("Synthetic demo", "合成示例") : tr("Offline report", "离线报告");
+        if (showcase) {
+          showcase.ariaLabel = tr("Examples", "示例");
+          for (const link of showcase.querySelectorAll("[data-page]")) {
+            link.href = link.dataset.page + "?lang=" + tr("en", "zh");
+            link.textContent = tr(link.dataset.en, link.dataset.zh);
+          }
+        }
         $("download").title = tr("Export JSON", "导出 JSON");
         $("download").setAttribute("aria-label", $("download").title);
         $("download").innerHTML = icon("down") + tr("Export JSON", "导出 JSON");

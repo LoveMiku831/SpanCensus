@@ -93,7 +93,15 @@ Live captures preserve observed text membership when usage has not arrived. Miss
 
 For a request with input I, cache reads C and repeated tool text R, the portion outside cache reads is between `max(0, R - C)` and `min(R, I - C)`. Compute this once per request over all repeated text together. Missing cache information widens the range to zero through R. Cache writes remain outside reads. Summed bounds are conditional on the selected text sizes and retention model.
 
-The HTML length slider computes `sum(max(0, size - cap) * repeat_calls)` for the active trace. It excludes first inclusions and holds the trajectory fixed. Actual savings require re-running the workload and checking correctness and billing.
+The detailed view's length slider computes `sum(max(0, size - cap) * repeat_calls)` for the active trace. It excludes first inclusions and holds the trajectory fixed. Actual savings require re-running the workload and checking correctness and billing.
+
+### Single-result estimate
+
+The overview and `--what-if N` target the result with the most repeated tokens across all traces. Ties follow trace order, then report order. The result belongs to one trace and one text version. Its first appearance is preserved, including when repeats form several disjoint ranges. The overview starts at half the original size rounded down, capped at 128. A supplied limit above the original size leaves every copy unchanged.
+
+Let `D = max(0, size - N)`. The projected decrease is `D * repeat_calls`. In each affected request, bound the portion of D originally outside cache reads by `max(0, D - C)` and `min(D, I - C)`. Use `[0, D]` for an unknown C, then sum the per-request bounds. These bounds describe the original cache allocation. Shortening an input may invalidate a cached prefix, change a response or cause extra calls.
+
+The optional JSON field `what_if` uses zero-based trace and result indices into the audit, with one-based call numbers. Changing the slider does not change the recorded JSON or gate results. The pre-send `ReplayBudget` sums text on `repeat` and `returned` transitions, including across tool-pattern boundaries. Its callback is provisional because call usage and post-hoc exclusions may arrive later.
 
 ## Native session adapters
 

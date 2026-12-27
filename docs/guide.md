@@ -16,19 +16,59 @@ New HTML reports open on **Overview**. See what the model read and generated, wh
 
 A call may carry many earlier results. The five largest appear first. Expand the remaining sources to see their estimates and locate the exact request that carried each one.
 
-## Install or upgrade to v0.7.0
+## Test a shorter result
+
+[Try the slider](https://lovemiku831.github.io/SpanCensus/?lang=en) or run either command. Both commands below leave the file system untouched.
+
+```sh
+python -m spancensus --demo --what-if 128
+python -m spancensus --demo --what-if 128 --json
+```
+
+The overview picks the result with the largest total of repeated text. It keeps its first appearance in full and limits each later copy. In the demo, 7 × (267 − 128) = **973 fewer input tokens** if nothing else changes. Of these, 139 to 973 may have been outside cache reads in the original requests. Select **Trace this result** to inspect the requests. The **Detailed report** slider covers all results in the selected trace.
+
+![One result with its cache calculation expanded](what-if.png)
+
+With `--what-if N`, JSON adds a `what_if` object. `plan_replay(report, keep=N)` provides the same estimate in Python. Check `available` and `reason` before using the numbers. A transcript alone cannot confirm repeated input. Use complete snapshots or a closed live capture. Missing usage, uncertain attribution and partial text disable the estimate. The simulation changes neither the requests nor gate decisions. The summary card keeps the recorded figures.
+
+### Get one live alert
+
+```python
+from spancensus import LiveTracker, ReplayBudget
+
+budget = ReplayBudget(10, on_exceed=print)
+with LiveTracker(on_event=budget) as tracker:
+    for _ in range(2):
+        body = {"messages": [{"role": "tool", "tool_call_id": "t", "content": "x" * 48}]}
+        ticket = tracker.request(body)
+        tracker.finish(ticket, {"input_tokens": 100, "output_tokens": 5})
+```
+
+The second request produces one alert at 12 repeated tokens. Use a fresh budget per conversation. In a real harness pass the full body to `request` before sending it and call `finish` with the final usage. The callback runs synchronously, once when the cumulative estimate exceeds the limit. It reports only the request number, used tokens, limit and partial-coverage flag. Handle callback errors in your application. A budget observes requests without editing or cancelling them. `budget.partial` means some content could not be measured. Use `--max-replay` on a complete capture for a strict check.
+
+### Verify the outcome
+
+Run the same tasks under the old and new policies. Keep the model, tools, test assertions and initial inputs fixed. Record one JSONL line per task per run. Use a unique opaque case key, the outcome from an independent task check, and the actual input and output totals.
+
+```json
+{"case":"parse-01","passed":true,"input":17000,"output":1080}
+```
+
+From a checkout, run `python -m examples.compare_runs local/before.jsonl local/after.jsonl`. This prints aggregate pass rates, token totals, regressions and recoveries. A new failure exits 1 even if another case recovered. Invalid data or unpaired tasks exit 2. Inspect each regression before shipping. To measure cost, compare actual billing and cache usage separately.
+
+## Install or upgrade to v0.8.0
 
 Use Python 3.11 or newer. The default CLI has no third-party runtime dependencies. Replace `session.jsonl` with a local log or trace export.
 
 ```sh
-python -m pip install --upgrade https://github.com/LoveMiku831/SpanCensus/releases/download/v0.7.0/spancensus-0.7.0-py3-none-any.whl
+python -m pip install --upgrade https://github.com/LoveMiku831/SpanCensus/releases/download/v0.8.0/spancensus-0.8.0-py3-none-any.whl
 python -m spancensus session.jsonl --html report.html
 ```
 
-Open `report.html` in a browser. Existing HTML files keep the interface they were generated with. Rerun `--html` on the original input to get the new views. The examples below use the [v0.7.0 source tree](https://github.com/LoveMiku831/SpanCensus/tree/v0.7.0).
+Open `report.html` in a browser. Existing HTML files keep the interface they were generated with. Rerun `--html` on the original input to get the new views. The examples below use the [v0.8.0 source tree](https://github.com/LoveMiku831/SpanCensus/tree/v0.8.0).
 
 ```sh
-git clone --branch v0.7.0 --depth 1 https://github.com/LoveMiku831/SpanCensus.git
+git clone --branch v0.8.0 --depth 1 https://github.com/LoveMiku831/SpanCensus.git
 cd SpanCensus
 ```
 

@@ -57,6 +57,8 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           spancensus --demo
+          spancensus --demo --what-if 128 --json > plan.json
+          python -c "import json; assert json.load(open('plan.json'))['what_if']['fewer_tokens'] == 973"
           grep -q '"demo":true' spancensus-demo.html
           grep -q 'function drawCard(' spancensus-demo.html
           spancensus "$GITHUB_WORKSPACE/examples/agent.jsonl" --names --baseline "$GITHUB_WORKSPACE/examples/baseline.json" --max-growth 600 --html report.html
@@ -68,3 +70,11 @@ jobs:
           spancensus live.jsonl --fail-on loop --json > loop.json || status=$?
           test "$status" = 1
           python -c "import json; d=json.load(open('loop.json')); assert d['detection']['summary']['loop']==1 and d['failed_gates']"
+      - name: Cross-check pinned public recordings without model traffic
+        if: matrix.python == '3.12' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python -m pip install "PyYAML>=6,<7"
+          wire="$RUNNER_TEMP/wire.yaml"
+          curl -fsSL --retry 3 --max-time 45 'https://raw.githubusercontent.com/pydantic/pydantic-ai/8c7aa67952add9acc986805b649b9e5d6583c577/tests/cassettes/test_tool_search/test_tool_search_eval%5Bopenai-chat%5D.yaml' -o "$wire"
+          echo "72ca91f4ccbeeeeba268f2beb7480a24d31c736f51a7e143cd3f0d82e000519d  $wire" | sha256sum --check
+          python -m scripts.validate_live --wire "$wire" --tokenizer o200k_base --public-tools
