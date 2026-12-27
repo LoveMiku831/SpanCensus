@@ -16,7 +16,7 @@ python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --na
 
 Run the SDK tests with the optional dependency installed. Without it, four integration tests skip. No model credentials are needed.
 
-For a reporting change, open the generated file offline. The optional browser checks use synthetic examples and an offline Chromium context. In a test environment with Playwright and Chromium installed, run `python -m scripts.check_report` from the project root. The checks exercise navigation across traces and pages, compare the exported JSON with the audit, and cover missing records and inferred text. The CLI and the generated HTML need no browser automation dependencies.
+For a reporting change, open the generated file offline. With Playwright and Chromium or Chrome installed, run `python -m scripts.check_report` from the project root. CI runs these checks on Python 3.12. They exercise three screen sizes, cross-trace navigation, JSON export and incomplete data. Two runs with different private labels must produce identical summary text and PNGs. Keep log values out of the summary except for aggregate numbers. The CLI and the generated HTML need no browser automation dependencies.
 
 Open **Detailed report** to inspect the full tree. Test the Chinese switch, filter to overlapping spans, follow the response link, collapse and restore a branch, export JSON and compare the totals with the terminal. Check a narrow window as well as desktop.
 
@@ -28,7 +28,7 @@ For a replay change, run `python -m spancensus examples/requests.jsonl --names -
 - Include both an overlap and a counterexample that must stay counted. Shuffle records and verify the same result.
 - Preserve the three-way partition for every row. Keep distinct calls separate when identity is uncertain. Document any new rule in [the accounting guide](docs/accounting.md).
 - Keep raw prompts, tool arguments, response bodies and provider request IDs out of fixtures and reports. Keep the CLI free of runtime dependencies.
-- Update both readmes for public options or behavioral changes.
+- Update both readmes and the [English](docs/guide.md) and [Chinese](docs/guide.zh-CN.md) guides for public options or behavioral changes. Keep the built-in example consistent with `examples/requests.jsonl`.
 
 ## Maintenance
 

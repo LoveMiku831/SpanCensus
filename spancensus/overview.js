@@ -1,6 +1,7 @@
 // Both views use the audit payload. The overview spans the entire run. Every
 // link carries its trace index because different traces can reuse local IDs.
 Object.assign(icons, {
+  card: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15v-3m5 3V8m5 7v-5"/>',
   overview:
     '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
   ledger: '<path d="M9 5h12M9 12h12M9 19h12"/><path d="M3 5h1M3 12h1M3 19h1" stroke-width="3"/>',
@@ -32,7 +33,8 @@ const pct = (n, total) => {
 const movement = (n) => (n ? (n > 0 ? "增加 " : "减少 ") + fmt(Math.abs(n)) : "不变");
 const showTrace = (i) => (r.traces.length > 1 ? tr("Trace ", "链 ") + (i + 1) + " · " : "");
 const localId = (x) => "#" + parseInt(x.tool, 16) + (x.version ? ".v" + x.version : "");
-const labelFor = (x) => (x.name && x.name !== "execute_tool" ? esc(x.name) : tr("Tool result", "工具结果"));
+const labelFor = (x) =>
+  x.name && x.name !== "execute_tool" ? esc(x.name) : tr("Tool result", "工具结果");
 const historyAt = (i) => replay?.traces[r.traces[i].id];
 
 function rankEvidence() {
@@ -72,6 +74,13 @@ function rankEvidence() {
   };
 }
 const ranked = rankEvidence();
+const provisional = !s.calls || s.review || b?.review || (b && !b.calls);
+const highlightRepeat =
+  canSplitInput &&
+  !incomplete &&
+  !ranked.pattern &&
+  s.input >= s.output &&
+  ranked.repeats[0]?.x.repeat_calls > 1;
 
 function updateTabs() {
   document.title = tr("Token usage", "Token 用量分析") + " · SpanCensus";
@@ -169,8 +178,8 @@ function scope() {
       claude: tr("Claude Code transcript", "Claude Code 会话日志"),
     }[r.session?.source] || tr("Trace export", "调用链导出记录");
   return [
-    source,
-    stat(s.calls, "model call", "model calls", "次模型调用"),
+    demo ? tr("Synthetic example", "合成示例") : source,
+    stat(s.calls, "call", "calls", "次调用"),
     ...(r.traces.length > 1 ? [stat(r.traces.length, "trace", "traces", "条调用链")] : []),
   ].join("　·　");
 }
@@ -236,13 +245,26 @@ function takeaway() {
       ) + io,
     ];
   if (!s.counted) return [tr("Recorded calls show zero tokens", "已记录的调用用量为零"), io];
+  if (highlightRepeat && observed) {
+    const share = pct(measure.repeat_tokens, s.input);
+    return [
+      tr(
+        `Reused tool results made up about ${share} of input`,
+        `约 ${share} 的输入是重复发送的结果`,
+      ),
+      tr(
+        `Of ${fmt(s.input)} input tokens, about ${fmt(measure.repeat_tokens)} came from tool results sent again. The model generated ${fmt(s.output)} tokens.`,
+        `输入共 ${fmt(s.input)} 个 Token，其中约 ${fmt(measure.repeat_tokens)} 个来自反复发送的工具结果。模型生成了 ${fmt(s.output)} 个 Token。`,
+      ),
+    ];
+  }
   const input = s.input >= s.output;
   const share = pct(input ? s.input : s.output, s.counted);
   const title = input
     ? tr(`Input accounts for ${share} of usage`, `${share} 的用量来自模型读入的内容`)
     : tr(`Output accounts for ${share} of usage`, `${share} 的用量来自模型生成的内容`);
   let note = "";
-  if (canSplitInput && measure.repeat_tokens) {
+  if (canSplitInput && !incomplete && measure.repeat_tokens) {
     const value = fmt(measure.repeat_tokens),
       part = pct(measure.repeat_tokens, s.input);
     const intro = observed
@@ -354,7 +376,10 @@ function recommend() {
     if (f.kind === "search_streak")
       return [
         tr(`${f.length} searches in a row found nothing`, `连续 ${f.length} 次搜索都没有结果`),
-        tr("Check whether the search scope or keywords should change.", "先确认搜索范围和关键词是否合适。"),
+        tr(
+          "Check whether the search scope or keywords should change.",
+          "先确认搜索范围和关键词是否合适。",
+        ),
         tr("Inspect searches", "定位搜索步骤"),
         pattern,
       ];
@@ -368,12 +393,15 @@ function recommend() {
             "Check whether the second read still needed fresh data.",
             "确认第二次读取时，能否直接沿用上次的结果。",
           )
-        : tr("Check the search scope and any filters.", "检查搜索范围和筛选条件，确认是否需要再次搜索。"),
+        : tr(
+            "Check the search scope and any filters.",
+            "检查搜索范围和筛选条件，确认是否需要再次搜索。",
+          ),
       tr("Inspect steps", "查看相关步骤"),
       pattern,
     ];
   }
-  if (repeats.length && canSplitInput && s.input >= s.output && repeats[0].x.repeat_calls > 1) {
+  if (highlightRepeat) {
     const item = repeats[0],
       x = item.x,
       name = labelFor(x),
@@ -383,10 +411,13 @@ function recommend() {
     return [
       observed
         ? tr(`One tool result was sent ${n} more times`, `同一份结果又发送了 ${n} 次`)
-        : tr(`One result may have stayed in ${n} later requests`, `同一份结果可能被后续 ${n} 次请求沿用`),
+        : tr(
+            `One result may have stayed in ${n} later requests`,
+            `同一份结果可能被后续 ${n} 次请求沿用`,
+          ),
       tr(
-        `${name} ${localId(x)} accounts for about ${share} of repeated input and ${totalShare} of total input. Check whether the later steps need the full text or a summary would suffice.`,
-        `${name} 的结果 ${localId(x)} 约占重复输入的 ${share}，占全部输入的 ${totalShare}。先确认后续步骤是否还需要全文，再考虑改用摘要。`,
+        `${name} ${localId(x)} contributed about ${fmt(x.repeat_tokens)} tokens (${share} of repeats, ${totalShare} of input). Could later calls use a summary?`,
+        `${name} ${localId(x)} 约用了 ${fmt(x.repeat_tokens)} 个 Token，占重复输入的 ${share}、全部输入的 ${totalShare}。检查后续调用能否只用摘要。`,
       ),
       tr("Find this result", "定位这份结果"),
       item,
@@ -409,7 +440,10 @@ function recommend() {
               "Check which earlier messages or tool results were still needed.",
               "先检查这一步还需要哪些历史消息和工具结果。",
             )
-          : tr("Check whether the task needed this much output.", "先检查这一步是否需要生成这么多内容。")),
+          : tr(
+              "Check whether the task needed this much output.",
+              "先检查这一步是否需要生成这么多内容。",
+            )),
       tr("Inspect call", "定位这次调用"),
       item,
     ];
@@ -423,9 +457,13 @@ function recommend() {
 }
 
 function usageBuckets() {
-  return canSplitInput && (measure.first_tokens || measure.repeat_tokens)
+  return canSplitInput && !incomplete && (measure.first_tokens || measure.repeat_tokens)
     ? [
-        ["other", tr("Other input", "其余输入"), s.input - measure.first_tokens - measure.repeat_tokens],
+        [
+          "other",
+          tr("Other input", "其余输入"),
+          s.input - measure.first_tokens - measure.repeat_tokens,
+        ],
         ["fresh", tr("First tool input", "首次发送的工具结果"), measure.first_tokens],
         ["repeated", tr("Repeated tool input", "重复发送的工具结果"), measure.repeat_tokens],
         ["generated", tr("Model output", "模型输出"), s.output],
@@ -528,22 +566,21 @@ function briefView() {
   const [title, description] = takeaway();
   const [lead, advice, button, destination] = recommend();
   const { repeats, calls, overlaps } = ranked;
-  const signal =
-    !s.calls || s.review || b?.review || (b && !b.calls)
-      ? tr("Provisional totals", "用量待核实")
-      : !observed && measure
-        ? tr("Tool history inferred", "重复量为推算值")
-        : incomplete
-          ? tr("Partial coverage", "部分内容未计量")
-          : "";
+  const signal = provisional
+    ? tr("Provisional totals", "用量待核实")
+    : !observed && measure
+      ? tr("Tool history inferred", "重复量为推算值")
+      : incomplete
+        ? tr("Partial coverage", "部分内容未计量")
+        : "";
   const hint = b
     ? tr(
         "Compare tasks of similar scope. Token usage alone cannot determine cost.",
         "请对比工作量相近的任务。仅凭 Token 数不能推算实际费用。",
       )
     : tr(
-        "There is no comparison run to establish whether this is unusually high.",
-        "缺少同类任务作对比，暂时无法判断这次用量是否偏高。",
+        "Compare a similar run to see if usage is high.",
+        "与同类任务对比，才能判断用量是否偏高。",
       );
 
   function ranking(entries, field, title, subtitle, glyph) {
@@ -564,7 +601,10 @@ function briefView() {
             `重复 ${fmt(x.repeat_calls)} 次`,
           )
         : isCall
-          ? tr(`${fmt(x.input)} in · ${fmt(x.output)} out`, `输入 ${fmt(x.input)} · 输出 ${fmt(x.output)}`)
+          ? tr(
+              `${fmt(x.input)} in · ${fmt(x.output)} out`,
+              `输入 ${fmt(x.input)} · 输出 ${fmt(x.output)}`,
+            )
           : badge(x);
       const bar = (key, n) => `<i class="${key}" style="width:${(100 * n) / maximum}%"></i>`;
       const target = field === "overlap" ? { ...item, filter: "overlap" } : item;
@@ -614,7 +654,10 @@ function briefView() {
   );
   const failed = r.failed_gates?.length;
   $("brief").innerHTML = `
-    <div class="row briefTitle"><h1>${tr("Token usage", "Token 用量分析")}</h1><div class="source">${scope()}<button id="explainFigures" aria-expanded="false" aria-controls="definitions">${icon("info")}${tr("How to read this", "怎么看这些数字")}</button></div></div>
+    <div class="row briefTitle"><h1>${tr("Token usage", "Token 用量分析")}</h1>
+      <div class="source">${scope()}<button id="explainFigures" aria-expanded="false" aria-controls="definitions">${icon("info")}${tr("How to read this", "怎么看这些数字")}</button></div>
+      ${provisional ? "" : `<button id="previewCard" class="btn" aria-haspopup="dialog">${icon("card")}${tr("Summary card", "摘要卡片")}</button>`}
+    </div>
     <section class="card definitions" id="definitions" hidden>
       <div><b>${tr("What is a token?", "Token 是什么？")}</b><p>${tr(
         "The model breaks text into small units called tokens. Input counts what the model receives. Output counts what it generates, including reported reasoning.",
@@ -630,9 +673,11 @@ function briefView() {
       )}</p></div>
     </section>
     ${failed ? `<button class="warn alert" ${action("overview")}>${tr("Checks failed. Review details", "检查未通过，查看原因")} ${icon("next")}</button>` : ""}
+    <div class="overviewCards">
     <article class="card reading">
       <div class="finding">
         <div class="eyebrow">${icon("layers")}${tr(b ? "Compared to baseline" : "Usage breakdown", b ? "与基线对比" : "用量构成")}
+          ${s.calls ? `<strong class="mobileTotal">· ${fmt(s.counted)} ${tr("tokens","Token")}</strong>` : ""}
           ${signal ? `<span class="warn tag">${signal}</span>` : ""}</div>
         <h2>${esc(title)}</h2>
         <p>${esc(description)}</p>
@@ -645,6 +690,7 @@ function briefView() {
       <div><h2><span>${tr("Start here", "建议先查")}</span>${lead}</h2><p>${advice}</p></div>
       <button class="primary" ${action(destination)}>${button}${icon("arrow")}</button>
     </article>
+    </div>
     <div class="rankings">${left}${right}</div>
     <div class="basis"><b>${tr("Counting notes", "统计说明")}</b><p>${coverage()}</p>
       <button ${action("overview")}>${tr("Full report", "查看详细报告")}${icon("arrow")}</button>
@@ -654,6 +700,7 @@ function briefView() {
     $("explainFigures").setAttribute("aria-expanded", !$("definitions").hidden);
   };
   if (definitionsOpen) $("explainFigures").click();
+  if ($("previewCard")) $("previewCard").onclick = showCard;
   $("brief").onclick = (event) => {
     const link = event.target.closest("[data-entry]");
     if (link) inspect(targets[link.dataset.entry]);
@@ -673,13 +720,13 @@ function requestBreakdown(history, req) {
     });
     matches.sort((a, b) => b.result.tokens - a.result.tokens);
   }
-  const links = matches.slice(0, 5).map(
+  const links = matches.map(
     ({ result, index }) =>
       `<button data-source="${index}" data-call="${n}">
       <span>${labelFor(result)} · ${tr("ID ", "编号 ")}${localId(result)}</span>
       <b>${fmt(result.tokens)}</b>${icon("next")}</button>`,
   );
-  const hidden = matches.length - links.length;
+  const hidden = matches.length - 5;
   const hiddenAmount = matches.slice(5).reduce((total, m) => total + m.result.tokens, 0);
   const other = req.input - req.first_tokens - req.repeat_tokens;
   const known = req.input != null && other >= 0 && !history.summary.excluded_calls;
@@ -692,8 +739,8 @@ function requestBreakdown(history, req) {
     ${
       links.length
         ? `<div class="sources"><strong>${tr("Repeated results", "重复输入来自哪些结果？")}</strong>
-      ${links.join("")}
-      ${hidden ? `<p>${tr(`${hidden} more ${hidden === 1 ? "result" : "results"}`, `另有 ${hidden} 份结果`)} · ${fmt(hiddenAmount)} Token</p>` : ""}
+      ${links.slice(0, 5).join("")}
+      ${hidden > 0 ? `<details><summary>${tr(`${hidden} more ${hidden === 1 ? "result" : "results"}`, `另有 ${hidden} 份结果`)} · ${fmt(hiddenAmount)} Token</summary>${links.slice(5).join("")}</details>` : ""}
     </div>`
         : ""
     }

@@ -2,13 +2,37 @@
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 from .audit import audit
 from .detect import RULES
 from .report import render_html, render_text
-from .sessions import load_run
+from .sessions import load_requests, load_run
+
+
+def _latest(source: str) -> Path:
+    """Pick one transcript by mtime. Never load a collection of private sessions."""
+    if source == "codex":
+        base = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+        paths = base.rglob("rollout-*.jsonl")
+    else:
+        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        paths = (
+            p
+            for d in base.glob("*")
+            if not d.is_symlink()
+            for p in d.glob("*.jsonl")
+            if not p.name.startswith("agent-")
+        )
+    newest = max(
+        ((p.stat().st_mtime_ns, p) for p in paths if not p.is_symlink() and p.is_file()),
+        default=None,
+    )
+    if newest is None:
+        raise ValueError(f"no {source} sessions found. Pass a JSONL file path or try --demo")
+    return newest[1]
 
 
 def _limit(value: str) -> int:
@@ -28,8 +52,20 @@ def _parser() -> argparse.ArgumentParser:
     cli = argparse.ArgumentParser(
         prog="spancensus",
         description="Audit OTLP, Codex, Claude Code, full requests or live captures.",
+        epilog="Start with spancensus --demo or spancensus --latest codex --html report.html",
     )
-    cli.add_argument("file", help="trace export, or - for stdin")
+    source = cli.add_mutually_exclusive_group(required=True)
+    source.add_argument("file", nargs="?", help="trace export, or - for stdin")
+    source.add_argument(
+        "--demo",
+        action="store_true",
+        help="try a synthetic report offline (default file: spancensus-demo.html)",
+    )
+    source.add_argument(
+        "--latest",
+        choices=("codex", "claude"),
+        help="read the most recently modified local session of the selected agent",
+    )
     cli.add_argument(
         "--format",
         choices=("auto", "otlp", "codex", "claude", "requests", "live"),
@@ -124,22 +160,58 @@ def _gates(cli, report):
 def main(argv=None) -> int:
     parser = _parser()
     cli = parser.parse_args(argv)
+    if cli.demo and (cli.baseline or cli.format not in ("auto", "requests")):
+        parser.error("--demo uses synthetic requests and cannot compare real files")
+    if cli.latest and cli.format not in ("auto", cli.latest):
+        parser.error("--latest and --format must refer to the same agent")
     if cli.max_growth is not None and not cli.baseline:
         parser.error("--max-growth requires --baseline")
     if cli.file == cli.baseline == "-":
         parser.error("stdin can be read only once")
     try:
+        if cli.latest:
+            cli.file = str(_latest(cli.latest))
+            cli.format = cli.latest
         if cli.html:
             for path in (cli.file, cli.baseline):
                 if path and path != "-" and cli.html.exists() and cli.html.samefile(path):
                     parser.error("HTML output must differ from the trace inputs")
         baseline = _load(cli.baseline, cli.names, encoding=cli.tokenizer) if cli.baseline else None
-        report = audit(_load(cli.file, cli.names, cli.format, cli.tokenizer), baseline=baseline)
+        if cli.demo:
+            from .demo import requests
+
+            run = load_requests(requests(), names=True, encoding=cli.tokenizer)
+        else:
+            run = _load(cli.file, cli.names, cli.format, cli.tokenizer)
+        report = audit(run, baseline=baseline)
         failures = _gates(cli, report)
         report["failed_gates"] = failures
+        default_demo = cli.demo and not cli.json and not cli.html
+        if default_demo:
+            cli.html = Path("spancensus-demo.html")
         if cli.html:
-            cli.html.write_text(render_html(report), encoding="utf-8")
-        print(json.dumps(report) if cli.json else render_text(report))
+            html = render_html(report, demo=cli.demo)
+            try:
+                with cli.html.open("x" if default_demo else "w", encoding="utf-8") as output:
+                    output.write(html)
+            except FileExistsError:
+                parser.error(f"{cli.html} already exists. Choose another path with --html")
+        if cli.demo and not cli.json:
+            replay = report["replay"]["summary"]
+            print(
+                f"Synthetic example · {report['summary']['input']:,} input tokens · "
+                f"~{replay['repeat_tokens']:,} from repeated tool results"
+            )
+            print(f"Open {cli.html} in a browser and select Call 4.")
+        elif cli.latest and cli.html and not cli.json:
+            summary = report["summary"]
+            print(
+                f"{cli.latest} · {summary['calls']:,} model call(s) · "
+                f"{summary['counted']:,} counted tokens · {summary['review']:,} to review"
+            )
+            print(f"Open {cli.html} in a browser to inspect this session.")
+        else:
+            print(json.dumps(report) if cli.json else render_text(report))
         for failure in failures:
             print("Gate failed: " + failure, file=sys.stderr)
         return int(bool(failures))

@@ -50,11 +50,11 @@ def run(browser, width, height):
         locale="zh-CN", viewport={"width": width, "height": height}, offline=True
     )
 
-    def view(result):
+    def view(result, *, demo=False):
         page = context.new_page()
         page.on("pageerror", lambda err: errors.append(str(err)))
         page.set_default_timeout(5000)
-        page.set_content(render_html(result))
+        page.set_content(render_html(result, demo=demo))
         assert page.locator("#brief").is_visible(), errors
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         return page
@@ -64,7 +64,21 @@ def run(browser, width, height):
         assert pos and pos["y"] >= 60 and pos["y"] < height, pos
 
     original = audit(fixture("requests.jsonl"))
-    p = view(original)
+    p = view(original, demo=True)
+    assert not p.locator("#rows tr").count()
+    p.click("#previewCard")
+    assert p.locator("#cardPreview").is_visible()
+    assert p.locator("#summaryCard").evaluate("e => e.scrollWidth <= e.clientWidth")
+    text = p.input_value("#cardText")
+    assert "合成示例" in text and "17.8%" in text and "3,023" in text
+    assert "search_code" not in text and "review-model" not in text
+    with p.expect_download() as event:
+        p.click("#saveCard")
+    png = event.value.path().read_bytes()
+    assert png.startswith(b"\x89PNG")
+    assert int.from_bytes(png[16:20]) == 1200 and int.from_bytes(png[20:24]) == 630
+    p.keyboard.press("Escape")
+    assert not p.locator("#summaryCard").is_visible()
     assert not p.locator("#rows tr").count()
     p.click("#explainFigures")
     assert p.locator("#definitions").is_visible()
@@ -90,6 +104,11 @@ def run(browser, width, height):
     assert p.inner_text("#briefBtn") == "Overview"
     p.click("#briefBtn")
     assert "17.8%" in p.inner_text(".finding")
+    p.click("#previewCard")
+    assert "Synthetic example" in p.input_value("#cardText")
+    p.click("#copyCard")
+    p.wait_for_function("document.querySelector('#cardStatus').textContent.length > 0")
+    p.click("#dismissCard")
     with p.expect_download() as event:
         p.click("#download")
     assert json.loads(event.value.path().read_text()) == original
@@ -100,6 +119,9 @@ def run(browser, width, height):
         demo(tracker)
     p = view(audit(load_run(io.StringIO(json.dumps(events)))))
     assert "3 轮" in p.inner_text(".suggestion")
+    p.click("#previewCard")
+    assert "3 轮" in p.input_value("#cardText") and "无法单独" in p.input_value("#cardText")
+    p.click("#dismissCard")
     p.click(".primary")
     assert p.locator('[data-rule="loop"]').get_attribute("aria-pressed") == "true"
     p.locator("#behavior .located button").first.click()
@@ -113,6 +135,9 @@ def run(browser, width, height):
     p = view(audit(fixture("agent.jsonl"), baseline=fixture("baseline.json")))
     assert "600" in p.inner_text(".finding h2")
     assert "gateway.chat" in p.inner_text(".suggestion")
+    p.click("#previewCard")
+    assert "+600" in p.input_value("#cardText") and "gateway.chat" not in p.input_value("#cardText")
+    p.click("#dismissCard")
     p.click(".primary")
     assert p.locator(".groups").get_attribute("open") is not None
     p.click("#briefBtn")
@@ -142,6 +167,34 @@ def run(browser, width, height):
     assert p.locator(".currentCell").get_attribute("title").startswith("#20 ")
     p.close()
 
+    # The breakdown must account for sources beyond the five initially shown.
+    many = [
+        {"role": "tool", "tool_call_id": str(i), "name": f"read_{i}", "content": "text" * i}
+        for i in range(1, 8)
+    ]
+    history = load_requests(
+        (
+            dict(
+                session_id="test",
+                request_id=str(i),
+                messages=many,
+                usage={"input_tokens": i * 100, "output_tokens": 5},
+            )
+            for i in (1, 2)
+        ),
+        names=True,
+    )
+    p = view(audit(history))
+    p.locator(".ranking").last.locator(".rank").first.click()
+    assert "28" in p.inner_text("#detail .origin")
+    assert p.locator(".sources button:visible").count() == 5
+    p.click(".sources summary")
+    assert p.locator(".sources button:visible").count() == 7
+    p.locator(".sources button").last.click()
+    assert "read_1" in p.inner_text("#replay .located")
+    assert p.locator(".currentCell").get_attribute("title").startswith("#2 ")
+    p.close()
+
     for key in ("codex.jsonl", "claude.jsonl"):
         p = view(audit(fixture(key)))
         assert "推算" in p.inner_text(".finding")
@@ -153,9 +206,11 @@ def run(browser, width, height):
         assert not p.locator("note").count()
         p.click(".primary")
         if inp is None:
+            assert not p.locator("#previewCard").count()
             assert "待复核" in p.inner_text("#detail")
         p.close()
     p = view(audit(span(100, 20), baseline=span(None, 20)))
+    assert not p.locator("#previewCard").count()
     assert "先核对" in p.inner_text(".finding h2")
     assert "检查对比" in p.inner_text(".suggestion")
     p.close()
@@ -163,6 +218,16 @@ def run(browser, width, height):
     p = view(audit(span(100, 20, "x <note>"), baseline=span(10, 20, "x <note>")))
     assert "x <note>" in p.inner_text(".suggestion")
     assert not p.locator("note").count()
+    # Changing only a private label must never change the exported text or pixels.
+    p.click("#previewCard")
+    text = p.input_value("#cardText")
+    pixels = p.locator("#cardPreview").evaluate("e => e.toDataURL()")
+    assert "x <note>" not in text
+    p.close()
+    p = view(audit(span(100, 20, "another label"), baseline=span(10, 20, "another label")))
+    p.click("#previewCard")
+    assert text == p.input_value("#cardText")
+    assert pixels == p.locator("#cardPreview").evaluate("e => e.toDataURL()")
     p.close()
 
     p = view(audit(fixture("agent.jsonl")))
@@ -178,8 +243,10 @@ def run(browser, width, height):
 
 if __name__ == "__main__":
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
-        for size in [(1366, 768), (390, 844)]:
+        browser = pw.chromium.launch(
+            executable_path=shutil.which("chromium") or shutil.which("google-chrome")
+        )
+        for size in [(1366, 768), (390, 844), (320, 640)]:
             run(browser, *size)
             print("Checks passed at", size)
         browser.close()

@@ -10,6 +10,7 @@ __pycache__/
 .env*
 /local/
 /report*.html
+/spancensus-demo.html
 *.jsonl
 !examples/agent.jsonl
 !examples/codex.jsonl

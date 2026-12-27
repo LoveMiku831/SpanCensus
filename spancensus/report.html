@@ -1250,13 +1250,27 @@
       </section>
       <footer id="footer"></footer>
     </main>
+    <dialog id="summaryCard" aria-labelledby="cardTitle" aria-describedby="cardPrivacy">
+      <div class="row">
+        <h2 id="cardTitle"></h2>
+        <button id="dismissCard" autofocus>×</button>
+      </div>
+      <p id="cardPrivacy"></p>
+      <canvas width="1200" height="630" id="cardPreview" aria-hidden="true"></canvas>
+      <textarea id="cardText" rows="3" readonly></textarea>
+      <div class="cardActions">
+        <button class="btn" id="copyCard"></button>
+        <button class="btn" id="saveCard"></button>
+      </div>
+      <p role="status" id="cardStatus"></p>
+    </dialog>
     <script type="application/json" id="data">
       __PAYLOAD__
     </script>
     <script>
       "use strict";
       const $ = (id) => document.getElementById(id);
-      const { report: r, guide } = JSON.parse($("data").textContent);
+      const { report: r, guide, demo } = JSON.parse($("data").textContent);
       const { summary: s, baseline: b, delta: d } = r;
       const esc = (value) =>
         String(value).replace(
@@ -1809,6 +1823,7 @@
         $("lang").textContent = tr("中文", "English");
         $("local").textContent = tr("Offline report", "离线报告");
         $("download").title = tr("Export JSON", "导出 JSON");
+        $("download").setAttribute("aria-label", $("download").title);
         $("download").innerHTML = icon("down") + tr("Export JSON", "导出 JSON");
         $("footer").innerHTML =
           "<span>" +
@@ -1887,6 +1902,7 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       };
       __OVERVIEW_JS__
+      __CARD_JS__
 
       renderHeader();
       briefView();

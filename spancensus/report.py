@@ -6,9 +6,9 @@ from importlib.resources import files
 from .audit import GUIDE
 
 
-def render_html(report: dict) -> str:
+def render_html(report: dict, *, demo: bool = False) -> str:
     payload = json.dumps(
-        {"report": report, "guide": GUIDE}, ensure_ascii=True, separators=(",", ":")
+        {"report": report, "guide": GUIDE, "demo": demo}, ensure_ascii=True, separators=(",", ":")
     )
     # The page parses data from a non-executable JSON element. HTML still recognizes closing tags.
     payload = payload.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
@@ -18,6 +18,9 @@ def render_html(report: dict) -> str:
     for extension in ("css", "js"):
         content = assets.joinpath(f"overview.{extension}").read_text(encoding="utf-8")
         template = template.replace(f"__OVERVIEW_{extension.upper()}__", content)
+    template = template.replace(
+        "__CARD_JS__", assets.joinpath("card.js").read_text(encoding="utf-8")
+    )
     return template.replace("__PAYLOAD__", payload)
 
 

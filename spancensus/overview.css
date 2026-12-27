@@ -668,3 +668,169 @@ header select {
 .rname small {
   white-space: nowrap;
 }
+
+/* Keep the summary opt-in and separate from the complete audit export. */
+.briefTitle .source {
+  margin-left: auto;
+  margin-right: 8px;
+}
+#previewCard {
+  min-height: 38px;
+  color: #5533b8;
+  font-size: 14px;
+  border-color: #d8cff8;
+  white-space: nowrap;
+}
+#summaryCard {
+  padding: 22px;
+  width: min(620px, 94vw);
+  max-height: 92dvh;
+  background: white;
+  color: var(--ink);
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 18px 80px #141c3433;
+}
+#summaryCard::backdrop {
+  background: #111a36a1;
+}
+#summaryCard h2 {
+  font-size: 21px;
+}
+#dismissCard {
+  font-size: 24px;
+  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  background: var(--light);
+}
+#summaryCard p {
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 6px 0 14px;
+}
+#cardPreview {
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+#cardText {
+  resize: vertical;
+  font: inherit;
+  line-height: 1.55;
+  min-height: 100px;
+  padding: 10px 12px;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--light);
+  color: var(--ink);
+  border-radius: 9px;
+  margin: 10px 0 12px;
+}
+.cardActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.cardActions button {
+  font-size: 15px;
+  min-height: 44px;
+  margin: 0;
+  justify-content: center;
+}
+#cardStatus:empty, #saveCard[hidden] {
+  display: none;
+}
+.sources summary {
+  cursor: pointer;
+  color: #5533b8;
+  padding: 9px 0;
+}
+@media (max-width: 840px) {
+  .briefTitle .source {
+    order: 3;
+    margin-right: 0;
+  }
+}
+@media (max-width: 600px) {
+  #summaryCard {
+    padding: 16px;
+  }
+  #cardText {
+    font-size: 16px;
+    min-height: 146px;
+  }
+  .cardActions button {
+    flex: 1;
+    padding: 10px 6px;
+    width: auto;
+  }
+  #previewCard {
+    padding: 7px 10px;
+  }
+  .briefTitle {
+    margin-top: 10px;
+    gap: 5px;
+  }
+}
+#saveCard {
+  color: white;
+  background: var(--purple);
+  border-color: transparent;
+}
+#saveCard:hover {
+  background: #4d31b9;
+}
+
+.mobileTotal {
+  display: none;
+}
+@media (max-width: 600px) {
+  .mobileTotal {
+    display: inline;
+  }
+  .overviewCards {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .overviewCards .reading {
+    display: contents;
+  }
+  .overviewCards .finding, .overviewCards .mix {
+    padding: 15px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: white;
+  }
+  .overviewCards .mix {
+    order: 3;
+    margin: 0;
+  }
+  .suggestion {
+    margin-top: 0;
+    padding: 15px;
+  }
+  .finding p, .suggestion p {
+    line-height: 1.6;
+  }
+  .finding h2 {
+    text-wrap: balance;
+  }
+  .caution {
+    margin-top: 8px;
+  }
+  #explainFigures {
+    min-height: 30px;
+  }
+  .btn#lang, .btn#download {
+    min-height: 38px;
+    min-width: 38px;
+    justify-content: center;
+  }
+}
+@media print {
+  #previewCard, #summaryCard {
+    display: none;
+  }
+}
