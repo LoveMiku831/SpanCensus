@@ -2,13 +2,23 @@
 
 [English](README.md) · [核对规则](docs/accounting.md) · [参与维护](CONTRIBUTING.md) · [GitHub Actions](https://github.com/LoveMiku831/SpanCensus/actions)
 
-**模型再次看到了旧结果，还是 Agent 重新调用了工具？**
+**Token 都花在哪了？**
 
-SpanCensus 分别统计上下文复用、工具重复执行和遥测重复上报。它可以在不保存正文的情况下跟踪工具结果，检查 Codex、Claude Code 和完整请求，核对 OTLP 用量。命令行默认只需 Python 3.11 及以上版本的标准库。
+SpanCensus 先告诉你模型读入和生成了多少内容，再指出值得检查的调用或工具结果。报告会区分重复发送的内容、重复执行的工具和重复上报的用量。你可以在本地分析 Codex 和 Claude Code 日志、完整请求、实时采集记录及 OTLP 导出文件。
 
-[下载 v0.5.0 旧版演示](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.5.0/demo-0.5.0.html) · [真实数据验证](docs/validation.md)
+[下载 v0.6.0](https://github.com/LoveMiku831/SpanCensus/releases/tag/v0.6.0) · [版本发布说明](docs/releases/v0.6.0.md#简体中文) · [真实数据验证](docs/validation.md)
 
-![用量解读显示输入占比和重复三轮的操作](docs/overview.png)
+![用量解读显示输入占比和重复三轮的操作](docs/overview.zh-CN.png)
+
+## 先看报告，无需安装 Python
+
+下载任一示例，用浏览器打开 HTML 文件即可离线体验。三个示例都使用合成数据。报告根据浏览器语言默认显示中文或英文，点击顶部的语言按钮即可切换。
+
+| 想了解的问题 | 下载报告 | 建议操作 |
+|---|---|---|
+| 有多少内容被反复发送？ | [重复输入](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.6.0/replay-0.6.0.html) | 点击「第 4 次调用」，沿着三份工具结果找到复用它们的请求。 |
+| 工具是否在重复执行？ | [工具循环](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.6.0/demo-0.6.0.html) | 点击「定位循环」，查看连续执行三轮的两个步骤。现有记录无法单独算出循环的用量。 |
+| 用量为什么增加了？ | [基线对比](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.6.0/baseline-0.6.0.html) | 点击「展开变化明细」，查看新增的 600 个输入 Token 来自哪里。总量已扣除重复上报的 14,700 个 Token。 |
 
 ## 从用量找到具体操作
 
@@ -18,7 +28,21 @@ SpanCensus 分别统计上下文复用、工具重复执行和遥测重复上报
 - 在调用详情中，点击一份重复输入的结果，可回到复用矩阵，查看它出现在哪些请求中。点击顶部「用量解读」即可返回。
 - 也可直接进入「详细报告」查看完整调用链、核对依据、工具行为与长度模拟。两种视图使用同一份数据。导出 JSON 包含整次分析。
 
-报告根据浏览器语言默认显示中文或英文，随时可以切换。下方示例需要用当前源码重新生成。
+## 安装或升级到 v0.6.0
+
+使用 Python 3.11 或更高版本。命令行默认只依赖标准库。将 `session.jsonl` 替换为本地日志或导出文件的路径。
+
+```sh
+python -m pip install --upgrade https://github.com/LoveMiku831/SpanCensus/releases/download/v0.6.0/spancensus-0.6.0-py3-none-any.whl
+python -m spancensus session.jsonl --html report.html
+```
+
+用浏览器打开 `report.html`。已有的 HTML 文件会保留生成时的界面。升级后，请使用原始输入文件重新生成报告。若要运行下方的完整示例，可获取 [v0.6.0 源码](https://github.com/LoveMiku831/SpanCensus/tree/v0.6.0)。
+
+```sh
+git clone --branch v0.6.0 --depth 1 https://github.com/LoveMiku831/SpanCensus.git
+cd SpanCensus
+```
 
 ## 运行调用循环示例
 
@@ -54,8 +78,6 @@ with LiveTracker("capture.jsonl") as live:
 ## 查看工具结果的重复输入
 
 ```sh
-git clone https://github.com/LoveMiku831/SpanCensus.git
-cd SpanCensus
 python -m spancensus examples/requests.jsonl --names --html report-replay.html
 ```
 
@@ -74,11 +96,11 @@ python -m spancensus examples/requests.jsonl --names --tokenizer o200k_base --ma
 
 合成示例中，324 token 的搜索结果又进入了 7 次请求，贡献 2,268 个重复输入 token。重复量已经包含在输入总数里。缓存命中率和后续行为会影响最终费用。
 
-`--max-replay` 只接受完整请求快照，出现推算、缺失或不支持的内容时会拒绝放行。比较时请固定分词器。Python 可用 `audit(load_requests(records))` 在内存中分析请求，无须落盘原文。详见[数据格式](docs/accounting.md#observed-content)。
+`--max-replay` 支持完整请求快照和覆盖完整的实时采集记录。出现推算、缺失或不支持的内容时，检查会失败。比较时请固定分词器。Python 可用 `audit(load_requests(records))` 在内存中分析请求，无须落盘原文。详见[数据格式](docs/accounting.md#observed-content)。
 
 ## 核对重复上报
 
-![示例展示 SDK 和网关记录了同一笔调用](docs/report.png)
+![示例展示 SDK 和网关记录了同一笔调用](docs/report.zh-CN.png)
 
 ```sh
 python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --names --html report.html
@@ -119,6 +141,9 @@ spancensus candidate.json --baseline previous.json --max-growth 500 --max-overla
 ```
 
 - `--baseline` 对比两个文件的完整用量，请选择工作量相当的任务。默认按操作类型归组，`--names` 会进一步按节点名称分组。
+- `--format auto` 自动识别输入，也可显式指定 `otlp`、`codex`、`claude`、`requests` 或 `live`。
+- `--fail-on 规则名` 在检测到选定的行为时返回失败，例如 `loop` 或 `repeated-empty-search`。可以重复指定多条规则。
+- `--html 文件名` 生成可离线打开的双语报告，`--json` 向标准输出写入完整核对数据。
 - `--max-tokens` 限制本次计入总量，`--max-overlap` 限制重复量，`--max-growth` 限制比基线多出的 token 数。等于上限时通过。
 - `--strict` 遇到待复核项或没有可计入调用时阻止通过。指定任意上限都会同时启用此检查，基线也在检查范围内。
 - 退出码 `0` 表示报告生成成功且指定检查通过，`1` 表示检查未通过，`2` 表示参数、数据或读写错误。未指定检查时，待复核项会保留在报告中。

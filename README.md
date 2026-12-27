@@ -4,13 +4,23 @@
 [![License MIT](https://img.shields.io/badge/license-MIT-6551ce)](LICENSE)
 [简体中文](README.zh-CN.md) · [Counting rules](docs/accounting.md) · [Contributing](CONTRIBUTING.md)
 
-**Did the model see an old result again, or did the agent rerun the tool?**
+**Where did the tokens go?**
 
-SpanCensus separates repeated context, repeated tool executions and duplicate telemetry. Capture tool lifetimes without storing text, inspect Codex, Claude Code or full requests, and audit OTLP in a standalone report. The default CLI runs offline with the Python standard library.
+SpanCensus shows how much the model read and generated, then points to a call or tool result worth checking. It separates text sent again, tools run again and usage reported twice. Analyze Codex or Claude Code logs, complete requests, live captures and OTLP exports locally.
 
-[Download the earlier v0.5.0 demo](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.5.0/demo-0.5.0.html) · [Recorded workload study](docs/validation.md) · [Releases](https://github.com/LoveMiku831/SpanCensus/releases)
+[Get v0.6.0](https://github.com/LoveMiku831/SpanCensus/releases/tag/v0.6.0) · [Release notes](docs/releases/v0.6.0.md#english) · [Recorded workload study](docs/validation.md)
 
 ![Overview of input usage and a repeated two-step cycle](docs/overview.png)
+
+## Try a report without installing Python
+
+Download a sample and open the HTML file in a browser. Each file works offline and uses synthetic data. The report starts in Chinese for Chinese browser locales and English otherwise. You can switch languages in the header.
+
+| Question | Download | What to try |
+|---|---|---|
+| How much input was sent again? | [Repeated input](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.6.0/replay-0.6.0.html) | Select **Call 4** and follow its three results to the requests that reused them. |
+| Did the agent repeat the same steps? | [Tool loop](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.6.0/demo-0.6.0.html) | Select **Find the loop** to see two steps repeated three times. The log cannot isolate the cost of the loop. |
+| Why did usage rise? | [Baseline comparison](https://github.com/LoveMiku831/SpanCensus/releases/download/v0.6.0/baseline-0.6.0.html) | Select **Compare calls** to see where the extra 600 input tokens went. The total already excludes 14,700 duplicate tokens. |
 
 ## Start with a finding
 
@@ -20,11 +30,25 @@ New HTML reports open on **Overview**. See what the model read and generated, wh
 - In a call's details, select a repeated result to find the corresponding request in the matrix. Use **Overview** to return.
 - Open **Detailed report** directly for the full tree, accounting decisions, behavior filters and length simulator. Both views share the same audit. Export JSON always includes the complete run.
 
-The report starts in Chinese for Chinese browser locales and English otherwise. You can switch languages in the header. Generate a fresh report from this checkout to try the examples below.
+## Install or upgrade to v0.6.0
+
+Use Python 3.11 or newer. The default CLI has no third-party runtime dependencies. Replace `session.jsonl` with a local log or trace export.
+
+```sh
+python -m pip install --upgrade https://github.com/LoveMiku831/SpanCensus/releases/download/v0.6.0/spancensus-0.6.0-py3-none-any.whl
+python -m spancensus session.jsonl --html report.html
+```
+
+Open `report.html` in a browser. Existing HTML files keep the interface they were generated with. Rerun `--html` on the original input to get the new views. The examples below use the [v0.6.0 source tree](https://github.com/LoveMiku831/SpanCensus/tree/v0.6.0).
+
+```sh
+git clone --branch v0.6.0 --depth 1 https://github.com/LoveMiku831/SpanCensus.git
+cd SpanCensus
+```
 
 ## Try a loop detector
 
-From a checkout with Python 3.11 or newer, choose a fresh capture path.
+From the project root, choose a fresh capture path.
 
 ```sh
 python -m examples.live live.jsonl
@@ -56,8 +80,6 @@ In a harness, pass the actual full outbound body and final usage. Use one tracke
 ## Find repeated tool inputs
 
 ```sh
-git clone https://github.com/LoveMiku831/SpanCensus.git
-cd SpanCensus
 python -m spancensus examples/requests.jsonl --names --html report-replay.html
 ```
 
@@ -143,9 +165,10 @@ Read a single OTLP/JSON trace export, collector JSON Lines batches, an array of 
 | Option | Behavior |
 |---|---|
 | `--baseline FILE` | Compare counted usage and overlap separately. Show changed groups by operation and optional name. |
-| `--format auto` | Detect or explicitly require `otlp`, `codex`, `claude` or `requests`. |
+| `--format auto` | Detect or explicitly require `otlp`, `codex`, `claude`, `requests` or `live`. |
+| `--fail-on RULE` | Fail on a selected behavior such as `loop` or `repeated-empty-search`. Repeat the option to check multiple rules. |
 | `--tokenizer NAME` | Select `bytes` or optional `o200k_base` for tool text. |
-| `--max-replay N` | Limit repeated tool text under the selected tokenizer. Fails on inferred history or incomplete text coverage. |
+| `--max-replay N` | Limit repeated tool text in full requests or live captures. Fails on inferred history or incomplete text coverage. |
 | `--html FILE` | Generate a standalone bilingual overview with links to the searchable call tree and evidence. |
 | `--json` | Emit the full machine-readable report on stdout. Gate diagnostics go to stderr. |
 | `--names` | Include original span names in both inputs. Enable only for trusted labels. |
