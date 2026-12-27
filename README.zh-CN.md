@@ -54,12 +54,15 @@ python -m spancensus --demo
 
 ## 分析自己的会话
 
-按需选一条命令。`--latest` 读取所选工具最近修改的一份会话。想确认具体任务时，请直接指定日志路径。
+只有显式指定 `--latest` 时才会搜索会话目录。它跨项目选取最近修改的一份会话，可能选中仍在进行的任务。要分析指定任务，请直接传入文件路径。
+
+在本仓库根目录首次使用时，先创建已被 Git 忽略的 `local/` 目录，再任选一条分析命令。在其他项目中，请把报告保存到仓库以外的私人目录。
 
 ```sh
-spancensus --latest codex --html codex.html
-spancensus --latest claude --html claude.html
-spancensus path/to/session.jsonl --html report.html
+mkdir local
+spancensus --latest codex --html local/codex.html
+spancensus --latest claude --html local/claude.html
+spancensus path/to/session.jsonl --html local/report.html
 ```
 
 会话日志通常只能推算旧内容保留了多久。完整请求可以核对哪些结果确实再次发给了模型。报告会标明估算值。判断用量是否偏高时，可以用 `--baseline` 对比工作量相近的任务。

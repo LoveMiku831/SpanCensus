@@ -11,6 +11,11 @@ __pycache__/
 /local/
 /report*.html
 /spancensus-demo.html
+# Legacy session examples and browser exports can contain private metadata.
+/codex.html
+/claude.html
+/spancensus.json
+/spancensus-summary.png
 *.jsonl
 !examples/agent.jsonl
 !examples/codex.jsonl

@@ -200,6 +200,36 @@ def run(browser, width, height):
         assert "推算" in p.inner_text(".finding")
         p.close()
 
+    # Equal text does not prove that unmeasured images were equal.
+    mixed = load_requests(
+        dict(
+            session_id="mixed",
+            request_id=str(i),
+            messages=[
+                {
+                    "role": "tool",
+                    "tool_call_id": "result",
+                    "content": [
+                        {"type": "text", "text": "ABCD" * 10},
+                        {"type": "image", "data": f"synthetic-{i}"},
+                    ],
+                }
+            ],
+            usage={"input_tokens": 100, "output_tokens": 5},
+        )
+        for i in range(3)
+    )
+    partial = audit(mixed)
+    assert partial["replay"]["summary"]["partial_results"] == 3
+    assert partial["replay"]["summary"]["repeat_tokens"] == 20
+    p = view(partial)
+    assert "部分内容未计量" in p.inner_text("#brief")
+    assert "6.7%" not in p.inner_text(".finding")
+    assert "同一份结果" not in p.inner_text(".suggestion")
+    p.click("#previewCard")
+    assert "6.7%" not in p.input_value("#cardText")
+    p.close()
+
     for inp, out, expected in [(None, 12, "无法确认"), (0, 0, "为零"), (0, 20, "生成")]:
         p = view(audit(span(inp, out, "label <note> & quotes")))
         assert expected in p.inner_text(".finding")
@@ -244,7 +274,9 @@ def run(browser, width, height):
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
-            executable_path=shutil.which("chromium") or shutil.which("google-chrome")
+            executable_path=shutil.which("chromium")
+            or shutil.which("google-chrome")
+            or shutil.which("chrome")
         )
         for size in [(1366, 768), (390, 844), (320, 640)]:
             run(browser, *size)

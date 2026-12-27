@@ -1,10 +1,13 @@
 import io
 import json
 import os
+import stat
+import subprocess
 import tempfile
 import unittest
 from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from spancensus.__main__ import main
@@ -91,7 +94,13 @@ class CLITests(unittest.TestCase):
                 (parent / "agent-worker.jsonl").write_text("ignored", encoding="utf8")
                 (parent / "subagents").mkdir()
                 (parent / "subagents/worker.jsonl").write_text("ignored", encoding="utf8")
-                (parent / filename.replace("z.", "link.")).symlink_to(old)
+                if os.name != "nt":
+                    # Windows often requires extra privileges to create links. Exercise
+                    # both kinds of link metadata independently on every platform below.
+                    outsider = Path(temp) / "outside.jsonl"
+                    outsider.write_text("ignored", encoding="utf8")
+                    (parent / filename.replace("z.", "link.")).symlink_to(outsider)
+                    (parent / "link-dir").symlink_to(Path(temp), target_is_directory=True)
                 code, out, err = run(*args)
                 self.assertEqual((code, err), (0, ""))
                 self.assertEqual(json.loads(out)["summary"]["counted"], total)
@@ -101,6 +110,76 @@ class CLITests(unittest.TestCase):
                 # Do not silently switch to a different session if the latest log is malformed.
                 os.utime(old, (3, 3))
                 self.assertEqual(run(*args)[0], 2)
+
+    def test_latest_skips_symlinks_and_windows_junctions(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"CODEX_HOME": temp}):
+            root = Path(temp) / "sessions"
+            junction = root / "junction"
+            junction.mkdir(parents=True)
+            (junction / "rollout-external.jsonl").write_text("ignored", encoding="utf8")
+            link = root / "rollout-link.jsonl"
+            link.write_text("ignored", encoding="utf8")
+            original = Path.lstat
+
+            def metadata(path):
+                if path == link:
+                    return SimpleNamespace(st_mode=stat.S_IFLNK)
+                if path == junction:
+                    return SimpleNamespace(
+                        st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    )
+                if path.parent == junction:
+                    self.fail("descended into a junction")
+                return original(path)
+
+            with patch.object(Path, "lstat", metadata):
+                code, out, err = run("--latest", "codex", "--json")
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("no codex sessions", err)
+
+    def test_latest_rejects_ties_without_opening_logs_or_exposing_paths(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"CODEX_HOME": temp}):
+            root = Path(temp) / "sessions"
+            root.mkdir()
+            for name in ("private-a", "private-b"):
+                file = root / f"rollout-{name}.jsonl"
+                file.write_text("not a transcript", encoding="utf8")
+                os.utime(file, (5, 5))
+            with patch.object(Path, "open", side_effect=AssertionError("opened ambiguous log")):
+                code, out, err = run("--latest", "codex", "--json")
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("latest timestamp", err)
+            self.assertNotIn(temp, err)
+            self.assertNotIn("private-", err)
+            with patch.object(Path, "lstat", side_effect=PermissionError("private-location")):
+                code, out, err = run("--latest", "codex")
+            self.assertEqual((code, out), (2, ""))
+            self.assertNotIn("private-location", err)
+
+    def test_only_latest_discovers_sessions(self):
+        with patch("spancensus.__main__._latest", side_effect=AssertionError("unexpected scan")):
+            self.assertEqual(run("--demo", "--json")[0], 0)
+            self.assertEqual(run(CURRENT, "--baseline", BASE)[0], 0)
+            self.assertEqual(run("-", stdin=json.dumps(record()))[0], 0)
+
+    @unittest.skipUnless((EXAMPLES.parent / ".git").exists(), "requires a Git checkout")
+    def test_private_output_paths_are_ignored(self):
+        paths = [
+            "local/codex.html",
+            "local/claude.html",
+            "local/report.html",
+            "codex.html",
+            "claude.html",
+            "spancensus.json",
+            "spancensus-summary.png",
+        ]
+        ignored = subprocess.check_output(
+            ["git", "check-ignore", "--no-index", "--", *paths, "spancensus/report.html"],
+            cwd=EXAMPLES.parent,
+            env=os.environ.copy(),  # Preserve empty Git settings after mocking os.environ on Windows.
+            text=True,
+        )
+        self.assertEqual(ignored.splitlines(), paths)
 
     def test_source_choices_are_exclusive(self):
         for args in [

@@ -54,12 +54,15 @@ Open `spancensus-demo.html` in your browser. **Overview** explains the numbers. 
 
 ## Inspect your own session
 
-Choose one command. `--latest` reads the most recently modified matching session for that agent. Use a path to select a particular run.
+Only `--latest` searches session directories. It reads one recent session across projects, which may still be active. Pass a path to select a specific run.
+
+From this checkout, create the ignored `local/` directory once, then choose **one** command. Elsewhere, use a private directory outside your repository.
 
 ```sh
-spancensus --latest codex --html codex.html
-spancensus --latest claude --html claude.html
-spancensus path/to/session.jsonl --html report.html
+mkdir local
+spancensus --latest codex --html local/codex.html
+spancensus --latest claude --html local/claude.html
+spancensus path/to/session.jsonl --html local/report.html
 ```
 
 Transcripts can only suggest how long text stayed in context. Complete requests show which results were sent. The report labels estimates. For a fair comparison, use `--baseline` with a similar task.

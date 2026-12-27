@@ -128,19 +128,27 @@ All 600 additional tokens came from the input of `gateway.chat`. The three calls
 
 ## Read a Codex or Claude Code session
 
-To inspect one recent session without looking up a filename, explicitly select the agent.
+Only `--latest` enables session discovery. From this repository's root, create the ignored `local/` directory once, then select one agent. Elsewhere, choose an existing private destination outside version control.
 
 ```sh
-spancensus --latest codex --html codex.html
-spancensus --latest claude --html claude.html
+mkdir local
+spancensus --latest codex --html local/codex.html
+spancensus --latest claude --html local/claude.html
 ```
 
-SpanCensus selects the most recently modified matching file, which might be an active session or belong to a different project. For Codex it searches below `$CODEX_HOME/sessions` (default `~/.codex/sessions`) for `rollout-*.jsonl`. For Claude Code it looks one project directory below `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`), skipping `agent-*` files and nested subagent logs. It ignores symlinked files and reads only the selected transcript. If parsing fails it stops there. Use an explicit file path for a specific task or a repeatable comparison.
+SpanCensus checks file metadata across projects. The most recently modified match may still be active.
+
+- Codex searches below `$CODEX_HOME/sessions` (default `~/.codex/sessions`) for `rollout-*.jsonl`.
+- Claude Code looks one project directory below `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`), skipping `agent-*` files and nested subagent logs.
+
+Discovery skips symbolic links and Windows reparse points in the search tree. If several files share the latest timestamp, pass a file path. The CLI opens only the selected session and stops if it cannot parse it. An explicit `--baseline` reads a separate file.
+
+Keep full reports and JSON exports private. Even with names hidden, counts, timing and activity patterns can identify a workload. Git ignore rules apply to untracked files in this checkout. They do not protect files already under version control or reports saved in other repositories.
 
 Point the CLI at one local rollout or transcript. No agent configuration or live model access is required.
 
 ```sh
-python -m spancensus examples/codex.jsonl --names --html codex.html
+python -m spancensus examples/codex.jsonl --names --html local/codex-example.html
 python -m spancensus examples/claude.jsonl --strict --json
 ```
 

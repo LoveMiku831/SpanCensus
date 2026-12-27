@@ -108,17 +108,25 @@ python -m spancensus examples/agent.jsonl --baseline examples/baseline.json --na
 
 ## 直接分析 Codex 和 Claude Code 日志
 
-想分析最近的会话，可以直接指定工具，省去查找文件名的步骤。
+只有显式使用 `--latest` 才会搜索会话目录。在本仓库根目录首次使用时，先创建已被 Git 忽略的 `local/` 目录，再选择一个工具。在其他项目中，请选用版本控制范围以外的私人目录。
 
 ```sh
-spancensus --latest codex --html codex.html
-spancensus --latest claude --html claude.html
+mkdir local
+spancensus --latest codex --html local/codex.html
+spancensus --latest claude --html local/claude.html
 ```
 
-程序按文件修改时间选择最近的一份日志，可能属于其他项目或尚未结束的会话。Codex 默认在 `~/.codex/sessions` 下递归查找 `rollout-*.jsonl`，可用 `CODEX_HOME` 指定根目录。Claude Code 默认在 `~/.claude/projects` 下的各项目目录里查找 JSONL，可用 `CLAUDE_CONFIG_DIR` 指定根目录。它会跳过 `agent-*` 文件和嵌套的子代理日志。两种模式都忽略符号链接文件，只读取选中的一份会话，解析失败时不会改读其他日志。分析特定任务或做可复现的对比时，请直接传入文件路径。
+程序跨项目检查文件元数据，选中最近修改的会话。该会话可能仍在进行。
+
+- Codex 默认在 `~/.codex/sessions` 下递归查找 `rollout-*.jsonl`，可用 `CODEX_HOME` 指定根目录。
+- Claude Code 默认在 `~/.claude/projects` 下的各项目目录中查找 JSONL，可用 `CLAUDE_CONFIG_DIR` 指定根目录。程序跳过 `agent-*` 文件和嵌套的子代理日志。
+
+搜索会跳过目录树内的符号链接和 Windows 重解析点。多份日志修改时间并列最新时，请直接指定文件路径。程序只打开选中的一份会话，解析失败时不会改读其他日志。显式指定 `--baseline` 时会额外读取基线文件。
+
+完整报告和 JSON 导出需妥善保管。即使隐藏名称，用量、时间和操作规律仍可能暴露任务特征。Git 忽略规则仅适用于本仓库未被跟踪的文件。已纳入版本控制或保存在其他仓库中的报告不受保护。
 
 ```sh
-python -m spancensus examples/codex.jsonl --names --html codex.html
+python -m spancensus examples/codex.jsonl --names --html local/codex-example.html
 python -m spancensus examples/claude.jsonl --strict --json
 ```
 

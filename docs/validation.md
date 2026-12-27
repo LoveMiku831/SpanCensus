@@ -1,6 +1,14 @@
 # Validation on recorded workloads
 
-The repository contains invented examples only. These cross-checks ran locally with read-only inputs. The CLI never searches a home directory. The validation command reads only explicitly supplied paths.
+The repository ships synthetic examples. The recordings used here stay outside the repository. The CLI inspects session directories only when you pass [`--latest codex` or `--latest claude`](guide.md#read-a-codex-or-claude-code-session). File, stdin and demo modes do not search for sessions. `scripts.validate` uses explicit input paths. `scripts.validate_live --public-tools` downloads the pinned public recordings into memory.
+
+## v0.7.0 release checks
+
+The public Claude Code stream linked below was placed in an isolated `CLAUDE_CONFIG_DIR/projects/<project>/` alongside an older invalid file and an ignored `agent-*` file. Running `--latest claude --json --html local/claude.html` produced the same audit as passing the stream explicitly. The JSON embedded in the HTML matched both. The 27 calls retained the known 10,937-token output gap and `--strict` exited 1 as expected.
+
+The test checked 92 distinct string values of at least 18 characters from text, content and identifier fields for literal or JSON-escaped matches in the generated output. It found none, including no matches for the test project or filename markers. This is a sample check. Reports still contain timing, counts and activity patterns. Keep them private.
+
+We also reran the [eight recorded requests](#live-transport-replay) and [40 tool traces](#recorded-calls). The direct and live counts agreed on 68 repeated text tokens, 18 interrupted read pairs and 11 empty searches. Only the aggregates are published.
 
 ## Native sessions
 
