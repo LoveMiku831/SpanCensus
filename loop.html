@@ -1,0 +1,3945 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Tool loop · SpanCensus</title>
+    <meta name="description" content="See where agent tokens go. Try three synthetic reports without sharing a log." />
+    <meta property="og:title" content="Tool loop · SpanCensus" />
+    <meta property="og:description" content="Follow tool results across calls, test shorter inputs and check repeat loops." />
+    <meta property="og:url" content="https://lovemiku831.github.io/SpanCensus/loop.html" />
+    <meta property="og:image" content="https://lovemiku831.github.io/SpanCensus/preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="referrer" content="no-referrer" />
+    <style>
+      :root {
+        --ink: #192438;
+        --muted: #59697f;
+        --line: #dfe5ed;
+        --light: #f6f8fb;
+        --purple: #6545d9;
+        --teal: #077864;
+        --pale: #efeaff;
+        --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--light);
+        color: var(--ink);
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Arial,
+          "Microsoft YaHei",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        border: 0;
+        background: none;
+        padding: 0;
+      }
+      button:hover,
+      select:hover {
+        color: var(--purple);
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #9377ff;
+        outline-offset: 1px;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.56;
+      }
+      svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        vertical-align: middle;
+      }
+      header {
+        background: white;
+        border-bottom: 1px solid var(--line);
+      }
+      .wrap {
+        width: min(1400px, 94%);
+        margin: auto;
+      }
+      header .wrap,
+      .row,
+      .tools,
+      .brand,
+      .status,
+      .tag,
+      .btn,
+      .name,
+      .tabs,
+      .key,
+      .link,
+      .search,
+      .meta {
+        display: flex;
+        align-items: center;
+      }
+      header .wrap,
+      .row {
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header .wrap {
+        height: 64px;
+      }
+      .brand {
+        font-size: 20px;
+        letter-spacing: -0.75px;
+        font-weight: 700;
+        gap: 10px;
+      }
+      .brand svg {
+        height: 31px;
+        width: 31px;
+      }
+      .tools {
+        gap: 14px;
+      }
+      .btn,
+      select,
+      input {
+        border: 1px solid #d7deea;
+        border-radius: 7px;
+        padding: 7px 12px;
+        background: white;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .btn {
+        gap: 7px;
+      }
+      .btn:hover,
+      .link:hover {
+        background: #f1edff;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 13px;
+        gap: 7px;
+      }
+      .meta i,
+      .status:before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #16a185;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 28px;
+        letter-spacing: -0.9px;
+        line-height: 1.3;
+      }
+      h2 {
+        font-size: 17px;
+        letter-spacing: -0.35px;
+      }
+      h3 {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .intro {
+        margin: 27px 0 18px;
+        flex-wrap: wrap;
+      }
+      .intro p,
+      footer {
+        color: var(--muted);
+        font-size: 13px;
+        margin-top: 5px;
+      }
+      .status,
+      .tag {
+        border-radius: 6px;
+        padding: 4px 9px;
+        font-size: 12px;
+        font-weight: 600;
+        width: fit-content;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      .status {
+        background: #e1f6ed;
+        color: #076e56;
+        padding: 6px 11px;
+        border: 1px solid #bbe7d8;
+        border-radius: 30px;
+      }
+      .status.warn,
+      .warn,
+      .tag.warn {
+        color: #95510a;
+        background: #fff0d6;
+        border-color: #f2d49e;
+      }
+      .status.warn:before {
+        background: #dc8e29;
+      }
+      .card {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        box-shadow: 0 2px 5px #19243805;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .summary {
+        display: grid;
+        grid-template-columns: clamp(280px, 25%, 350px) minmax(0, 1fr);
+      }
+      .total {
+        color: white;
+        background: linear-gradient(115deg, #212442, #27284c);
+        padding: 22px 26px;
+      }
+      .total .kicker {
+        color: #d6d6f0;
+        font-weight: 500;
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .big {
+        font-weight: 650;
+        letter-spacing: -1.7px;
+        font-size: 42px;
+        line-height: 1.15;
+        margin: 6px 0 10px;
+      }
+      .change {
+        color: #e1def9;
+        font-size: 13px;
+      }
+      .change b {
+        font-size: 12px;
+        color: #f3eeff;
+        padding: 4px 7px;
+        border-radius: 5px;
+        background: #514877;
+        margin-right: 6px;
+      }
+      .breakdown {
+        padding: 21px 28px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 15px;
+      }
+      .breakdown .row {
+        flex-wrap: wrap;
+        gap: 3px;
+      }
+      .breakdown h2 {
+        font-size: 16px;
+      }
+      .muted {
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 13px;
+      }
+      .bar {
+        height: 15px;
+        display: flex;
+        gap: 3px;
+        border-radius: 5px;
+        overflow: hidden;
+        background: #f5f6fa;
+      }
+      .legend {
+        display: flex;
+        gap: 15px;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      .key {
+        font-size: 12px;
+        color: var(--muted);
+        gap: 7px;
+      }
+      .key i {
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        flex: none;
+      }
+      .legend strong {
+        color: var(--ink);
+        font-size: 18px;
+        font-weight: 600;
+        display: block;
+        letter-spacing: -0.45px;
+        margin: 2px 0 0 17px;
+      }
+      .counted {
+        background: #6c50dc;
+      }
+      .rollup {
+        background: #b6aaee;
+      }
+      .response {
+        background: #56b8ab;
+      }
+      .delivery {
+        background: repeating-linear-gradient(-45deg, #a4b1c4 0 3px, #c1cbd9 3px 6px);
+      }
+      .pending {
+        background: #f3a744;
+      }
+      .compare {
+        font: 12px var(--mono);
+        color: #627288;
+        padding: 11px 0 0;
+        display: flex;
+        gap: 8px 19px;
+        flex-wrap: wrap;
+      }
+      .compare strong {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      .groups {
+        font-size: 13px;
+        color: var(--muted);
+        margin-top: 10px;
+      }
+      .groups summary {
+        color: #563ac1;
+        cursor: pointer;
+        font-weight: 550;
+        overflow-wrap: anywhere;
+      }
+      .groups div {
+        margin-top: 6px;
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        font: 12px/1.6 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      .groups b {
+        color: var(--ink);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(305px, 26%, 380px);
+        gap: 18px;
+        margin-top: 20px;
+        align-items: start;
+      }
+      .head {
+        padding: 17px 20px 12px;
+      }
+      .head .row,
+      .controls {
+        flex-wrap: wrap;
+      }
+      .traceid {
+        font: 12px var(--mono);
+        color: var(--muted);
+      }
+      .controls {
+        margin-top: 15px;
+        gap: 10px;
+      }
+      .tabs {
+        gap: 4px;
+        background: var(--light);
+        padding: 3px;
+        border-radius: 8px;
+        max-width: 100%;
+      }
+      .tabs button {
+        padding: 5px 11px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .tabs button[aria-pressed="true"] {
+        background: white;
+        color: var(--ink);
+        box-shadow: 0 1px 4px #27325020;
+        font-weight: 600;
+      }
+      .tabs button:hover {
+        color: var(--purple);
+      }
+      .tabs small {
+        font-size: 11px;
+        margin-left: 5px;
+      }
+      .search {
+        position: relative;
+      }
+      .search svg {
+        position: absolute;
+        left: 10px;
+        color: #7c899e;
+      }
+      input {
+        width: 185px;
+        padding: 7px 10px 7px 32px;
+        font-size: 12px;
+        font-weight: 400;
+      }
+      .list {
+        overflow: auto;
+        max-height: 660px;
+      }
+      table {
+        border-collapse: separate;
+        border-spacing: 0;
+        width: 100%;
+        text-align: left;
+        table-layout: fixed;
+      }
+      th,
+      td {
+        border-top: 1px solid #e8ecf2;
+        padding: 0 10px;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #f8f9fc;
+        color: #637086;
+        font-size: 12px;
+        font-weight: 550;
+        height: 36px;
+      }
+      th:first-child,
+      td:first-child {
+        padding-left: 18px;
+      }
+      th:last-child,
+      td:last-child {
+        padding-right: 16px;
+      }
+      th:nth-child(3),
+      th:nth-child(4),
+      .num {
+        text-align: right;
+      }
+      th:nth-child(2) {
+        width: 23%;
+      }
+      th:nth-child(3),
+      th:nth-child(4) {
+        width: 11%;
+      }
+      th:last-child {
+        width: 18%;
+      }
+      td {
+        height: 46px;
+        font: 13px var(--mono);
+      }
+      tbody tr {
+        cursor: pointer;
+      }
+      tbody tr:hover {
+        background: #f7f8fb;
+      }
+      tbody tr.selected {
+        background: #f1efff;
+      }
+      tbody tr.selected td:first-child {
+        box-shadow: inset 3px 0 var(--purple);
+      }
+      .name {
+        gap: 7px;
+        min-width: 0;
+        position: relative;
+      }
+      .label {
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 500;
+        flex: 1;
+        line-height: 32px;
+      }
+      .selected .label {
+        color: #5036b8;
+        font-weight: 600;
+      }
+      .ico {
+        display: grid;
+        place-items: center;
+        border-radius: 6px;
+        height: 24px;
+        width: 24px;
+        flex: none;
+        background: #eae6ff;
+        color: #6342cf;
+      }
+      .ico.tool {
+        background: #edf1f6;
+        color: #526781;
+      }
+      .ico.parent {
+        background: #e2f3ff;
+        color: #287399;
+      }
+      .ico svg {
+        width: 15px;
+        height: 15px;
+      }
+      .indent {
+        border-left: 1px solid #c1c9d8;
+        border-bottom: 1px solid #c1c9d8;
+        position: absolute;
+        bottom: 50%;
+        height: 23px;
+        width: 11px;
+        border-bottom-left-radius: 4px;
+      }
+      .fold {
+        width: 14px;
+        color: #69758c;
+        flex: none;
+      }
+      .fold svg {
+        width: 14px;
+      }
+      .fold[aria-expanded="true"] svg {
+        transform: rotate(90deg);
+      }
+      .timeline {
+        height: 8px;
+        border-radius: 3px;
+        background: #e9edf4;
+        position: relative;
+      }
+      .timeline i {
+        position: absolute;
+        background: #7055dd;
+        border-radius: 3px;
+        min-width: 2px;
+        height: 100%;
+      }
+      .timeline i.context {
+        background: #a4b3c8;
+      }
+      .timeline i.rollup {
+        background: #aca1e7;
+      }
+      .timeline i.response {
+        background: #43afa2;
+      }
+      .timeline i.warn {
+        background: #ed9d35;
+      }
+      .tag {
+        font:
+          550 11.5px/1.45 "Segoe UI",
+          Arial,
+          sans-serif;
+        padding: 3px 8px;
+        max-width: 100%;
+      }
+      .tag.counted {
+        background: #eee9ff;
+        color: #563ac1;
+      }
+      .tag.context {
+        background: #eff2f7;
+        color: #61738b;
+      }
+      .tag.rollup {
+        background: #f2edfb;
+        color: #775397;
+      }
+      .tag.response {
+        background: #dff5ee;
+        color: #087563;
+      }
+      .dim {
+        color: #8a96aa;
+      }
+      .strong {
+        font-weight: 600;
+      }
+      .empty {
+        padding: 35px;
+        font:
+          14px "Segoe UI",
+          sans-serif;
+        text-align: center;
+        color: var(--muted);
+      }
+      .foot {
+        border-top: 1px solid var(--line);
+        padding: 13px 18px;
+        font-size: 12px;
+        color: var(--muted);
+        flex-wrap: wrap;
+      }
+      .foot button {
+        color: var(--purple);
+      }
+      .panel {
+        padding: 18px 20px 20px;
+      }
+      .panel h3 {
+        font-size: 12px;
+        color: #69768d;
+        font-weight: 600;
+        letter-spacing: 0.7px;
+        text-transform: uppercase;
+      }
+      .panel h2 {
+        margin: 14px 0 5px;
+        overflow-wrap: anywhere;
+        font: 600 17px/1.3 var(--mono);
+      }
+      .panel .traceid {
+        font-size: 11px;
+      }
+      .explain {
+        padding: 13px;
+        background: #f5f6fa;
+        border-radius: 9px;
+        margin: 16px 0;
+        font-size: 13px;
+        color: #41516b;
+        line-height: 1.55;
+      }
+      .explain.response {
+        background: #eaf8f5;
+        color: #185f55;
+      }
+      .explain.warn {
+        background: #fff6e8;
+        color: #874905;
+      }
+      .link {
+        font-weight: 600;
+        gap: 4px;
+        margin-top: 8px;
+        font-size: 12px;
+        text-align: left;
+        overflow-wrap: anywhere;
+        color: #573bcc;
+      }
+      .link:hover {
+        background: none;
+        text-decoration: underline;
+      }
+      .statrow {
+        margin-top: 8px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .statrow strong {
+        font: 550 13px var(--mono);
+        color: var(--ink);
+      }
+      .statrow.sub {
+        font-size: 12px;
+        padding-left: 12px;
+        border-left: 2px solid #d5dbea;
+      }
+      .statrow.sub strong {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .panel hr {
+        border: 0;
+        border-top: 1px solid var(--line);
+        margin: 16px 0;
+      }
+      .panel .own {
+        padding-top: 10px;
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .panel .own strong {
+        font-size: 17px;
+        color: var(--purple);
+      }
+      footer {
+        padding: 14px 0 30px;
+        display: flex;
+        justify-content: space-between;
+        gap: 15px;
+        font-size: 12px;
+      }
+      .alert {
+        margin-top: 12px;
+        padding: 10px 14px;
+        border-radius: 7px;
+      }
+      @media (max-width: 1170px) {
+        .wrap {
+          width: 96%;
+        }
+        .grid {
+          grid-template-columns: minmax(0, 1fr) 287px;
+          gap: 10px;
+        }
+        th,
+        td {
+          padding: 0 5px;
+        }
+        th:first-child,
+        td:first-child {
+          padding-left: 11px;
+        }
+        th:nth-child(2) {
+          width: 18%;
+        }
+        .panel,
+        .head {
+          padding: 14px;
+        }
+        .name {
+          gap: 4px;
+        }
+        .tag {
+          font-size: 11px;
+          padding: 3px 6px;
+        }
+        .legend {
+          gap: 8px;
+        }
+        .breakdown {
+          padding: 18px;
+        }
+        .legend strong {
+          font-size: 16px;
+        }
+      }
+      @media (max-width: 970px) {
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .wrap {
+          width: 94%;
+        }
+        .summary {
+          grid-template-columns: 235px 1fr;
+        }
+        .total {
+          padding: 22px 18px;
+        }
+        .legend {
+          gap: 12px;
+        }
+        .legend strong {
+          font-size: 15px;
+        }
+      }
+      @media (max-width: 730px) {
+        .summary {
+          grid-template-columns: 1fr;
+        }
+        .tools {
+          gap: 7px;
+        }
+        .meta {
+          display: none;
+        }
+        .big {
+          font-size: 34px;
+          display: inline-block;
+          margin: 5px 12px 0 0;
+        }
+        .change {
+          display: inline-block;
+        }
+        .legend {
+          display: grid;
+          grid-template-columns: 1fr 1fr 1fr;
+        }
+        .key {
+          font-size: 11px;
+        }
+        .intro {
+          margin-top: 19px;
+        }
+        h1 {
+          font-size: 23px;
+        }
+        .brand {
+          font-size: 17px;
+          gap: 6px;
+        }
+        .brand svg {
+          width: 26px;
+        }
+        .btn {
+          padding: 6px 9px;
+          font-size: 12px;
+        }
+        .traceid {
+          font-size: 11px;
+        }
+        .search,
+        input {
+          width: 100%;
+        }
+        th:nth-child(2),
+        td:nth-child(2),
+        th:nth-child(4),
+        td:nth-child(4) {
+          display: none;
+        }
+        th:nth-child(3) {
+          width: 18%;
+        }
+        th:last-child {
+          width: 27%;
+        }
+        th:last-child,
+        td:last-child {
+          padding-right: 4px;
+        }
+        th,
+        td {
+          font-size: 11px;
+        }
+        .label {
+          font-size: 12px;
+        }
+        .ico {
+          width: 19px;
+          height: 19px;
+        }
+        .fold {
+          width: 10px;
+        }
+        .tag {
+          font-size: 10px;
+          padding: 3px 4px;
+        }
+        .tabs button {
+          padding: 5px 8px;
+        }
+        .indent {
+          display: none;
+        }
+        .compare {
+          font-size: 11px;
+          gap: 6px 12px;
+        }
+        footer {
+          display: block;
+        }
+        .panel {
+          scroll-margin: 12px;
+        }
+      }
+      .patternTabs {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 14px;
+      }
+      .patternTabs button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        background: #f6f7fb;
+        border: 1px solid #e7e9f2;
+        border-radius: 8px;
+        padding: 7px 11px;
+        color: #44526e;
+      }
+      .patternTabs button:hover {
+        border-color: #7658ec;
+      }
+      .patternTabs button[aria-pressed="true"] {
+        background: #6044cb;
+        color: white;
+        border-color: #6044cb;
+      }
+      .patternTabs b {
+        font: 600 14px var(--mono);
+      }
+      .diagnostic .hint {
+        font-size: 12px;
+        color: #596780;
+        line-height: 1.5;
+        flex: 1 1 240px;
+      }
+      .diagnostic strong {
+        width: 182px;
+        font-size: 13px;
+      }
+      .diagnostic .pointers {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+        min-width: 144px;
+      }
+      .diagnostic .flag {
+        color: #995608;
+      }
+      #behavior .events:empty {
+        margin: 0;
+      }
+      .evidence {
+        margin-top: 20px;
+        padding: 18px 20px;
+        min-width: 0;
+      }
+      .evidence .row {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .evidence .muted {
+        font-size: 12px;
+      }
+      .events {
+        max-height: 278px;
+        overflow: auto;
+        margin-top: 12px;
+      }
+      .event {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 9px 0;
+        border-top: 1px solid #edf0f6;
+        font-size: 13px;
+      }
+      .event time {
+        width: 98px;
+        color: var(--muted);
+        font: 12px var(--mono);
+      }
+      .event button {
+        font: 500 12px var(--mono);
+        color: #563ac1;
+        border-radius: 6px;
+        background: #f2efff;
+        padding: 5px 8px;
+      }
+      .event button:hover {
+        text-decoration: underline;
+      }
+      .event button.first,
+      .event button.returned {
+        background: #d9f6ef;
+        color: #096855;
+      }
+      .event button.omitted {
+        background: #edf0f7;
+        color: #485972;
+      }
+      .event button.revised {
+        background: #fff0ce;
+        color: #895300;
+      }
+      .replaybox {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(305px, 26%, 380px);
+        gap: 18px;
+        margin-top: 20px;
+        align-items: stretch;
+      }
+      .replaybox[hidden] {
+        display: none;
+      }
+      .replaybox article {
+        padding: 19px 20px;
+      }
+      .replaybox .row {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .replaybox p {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.55;
+        margin-top: 7px;
+      }
+      .rpcount {
+        font: 600 22px var(--mono);
+        color: #563ac1;
+      }
+      .rplegend {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+      .rplegend .key {
+        font-size: 12px;
+      }
+      .rpgrid {
+        max-height: 318px;
+        overflow: auto;
+        margin-top: 9px;
+      }
+      .rprow {
+        display: grid;
+        grid-template-columns: minmax(124px, 1.3fr) minmax(200px, 3fr) 70px 78px 84px;
+        align-items: center;
+        gap: 12px;
+        min-width: 635px;
+        min-height: 39px;
+        border-top: 1px solid #e7ecf4;
+        font: 13px var(--mono);
+        color: #26384f;
+        text-align: right;
+      }
+      .rprow.headline {
+        height: 32px;
+        min-height: 32px;
+        font:
+          500 12px "Segoe UI",
+          sans-serif;
+        color: #69768d;
+        position: sticky;
+        top: 0;
+        background: white;
+        z-index: 1;
+        border: 0;
+      }
+      .rprow > :first-child {
+        text-align: left;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+      }
+      .rprow .jumplink:hover {
+        text-decoration: underline;
+      }
+      .rpcells {
+        display: flex;
+        gap: 4px;
+        text-align: center;
+        align-items: center;
+      }
+      .rpcells > * {
+        flex: 1;
+        min-width: 0;
+        color: var(--muted);
+        font: 11px var(--mono);
+      }
+      .rpcells button {
+        height: 18px;
+        background: #eef1f7;
+        border-radius: 4px;
+        opacity: 1;
+      }
+      .rpcells button.prev {
+        background: #7455de;
+      }
+      .rpcells button.new {
+        background: #3caf9d;
+      }
+      .rpcells button:hover {
+        outline: 2px solid #252e50;
+      }
+      .rpnav {
+        margin-left: auto;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .rpnav button {
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 1px solid var(--line);
+      }
+      .rprow .attr {
+        color: #6341cf;
+        font-weight: 600;
+      }
+      .fresh {
+        background: #3caf9d;
+      }
+      .other {
+        background: #aebbd0;
+      }
+      .repeated {
+        background: #7455de;
+      }
+      .generated {
+        background: #44547c;
+      }
+      .sim h3 {
+        font-size: 15px;
+      }
+      .sim .row {
+        margin: 13px 0 0;
+      }
+      .sim input {
+        accent-color: var(--purple);
+        width: 100%;
+        padding: 0;
+        margin: 9px 0 0;
+      }
+      .sim output {
+        color: var(--purple);
+        font: 600 26px/1.15 var(--mono);
+        margin-top: 16px;
+        display: block;
+      }
+      .sim .caption {
+        margin: 3px 0 12px;
+      }
+      .sim .limit {
+        padding: 4px 9px;
+        border-radius: 6px;
+        background: #f0edff;
+        font: 600 13px var(--mono);
+        color: #5736c0;
+      }
+      .sim .range {
+        font: 600 15px var(--mono);
+        display: block;
+        margin-top: 5px;
+      }
+      .sim hr {
+        margin: 11px 0;
+        border: 0;
+        border-top: 1px solid var(--line);
+      }
+      .rpfocus {
+        padding: 10px;
+        border-radius: 8px;
+        background: #f3f0ff;
+        font-size: 12px;
+        color: #4f3890;
+        margin-bottom: 14px;
+      }
+      .rpmini {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      @media (max-width: 1170px) {
+        .replaybox {
+          gap: 10px;
+          grid-template-columns: minmax(0, 1fr) 287px;
+        }
+        .replaybox article {
+          padding: 14px;
+        }
+        .rprow {
+          gap: 7px;
+          min-width: 545px;
+          grid-template-columns: minmax(105px, 1fr) minmax(155px, 2fr) 56px 65px 72px;
+        }
+      }
+      @media (max-width: 970px) {
+        .replaybox {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 660px) {
+        .rprow {
+          min-width: 0;
+          grid-template-columns: minmax(74px, 1fr) minmax(100px, 1.3fr) 65px;
+          font-size: 11px;
+        }
+        .rprow > :nth-child(3),
+        .rprow > :nth-child(4) {
+          display: none;
+        }
+        .rpcells {
+          gap: 2px;
+        }
+        .rpcells button {
+          height: 13px;
+          border-radius: 2px;
+        }
+        .rpcells > * {
+          font-size: 9px;
+        }
+        .rpnav {
+          margin: 0;
+        }
+        .rpgrid {
+          max-height: 290px;
+        }
+      }
+
+      /* The header stays available when a finding opens far down the report. */
+:root {
+  --nav-h: 66px;
+  --nav-gap: calc(var(--nav-h) + 16px);
+  scroll-padding-top: var(--nav-gap);
+  scrollbar-gutter: stable;
+}
+header {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+}
+header .wrap {
+  height: var(--nav-h);
+  gap: 32px;
+}
+header .tools {
+  margin-left: auto;
+  gap: 10px;
+}
+header select {
+  max-width: 230px;
+}
+#views,
+#views button,
+.rankTitle,
+.eyebrow,
+.primary,
+.caution,
+.basis,
+.basis button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#views {
+  height: 100%;
+  gap: 22px;
+}
+#views button {
+  height: 100%;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 3px 4px 0;
+  border-bottom: 3px solid transparent;
+}
+#views button[aria-pressed="true"] {
+  color: var(--purple);
+  border-color: currentColor;
+}
+#views button:hover {
+  color: var(--purple);
+}
+#full [tabindex="-1"]:focus {
+  outline: none;
+}
+#full .located {
+  background: #f2efff;
+  box-shadow: inset 3px 0 #7754de;
+  padding-left: 9px;
+}
+#full .found {
+  background: #f4f1ff;
+  border-radius: 7px;
+  color: #533ab5;
+  margin-top: 12px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#full .rpgrid,
+#full .list,
+#full .events {
+  scroll-padding-top: 40px;
+}
+#full .panel {
+  scroll-margin: 0;
+}
+#full select {
+  max-width: 100%;
+}
+#traces {
+  min-width: 0;
+  max-width: 100%;
+}
+#brief,
+#brief:not([hidden]) ~ footer {
+  max-width: 1180px;
+  margin: auto;
+}
+#brief {
+  overflow-wrap: anywhere;
+}
+.briefTitle {
+  margin: 28px 0 18px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.briefTitle h1 {
+  font-size: 25px;
+  letter-spacing: -0.6px;
+}
+.briefTitle div {
+  font-size: 13px;
+  color: var(--muted);
+}
+#brief .alert {
+  margin: 0 0 14px;
+  text-align: left;
+}
+.reading {
+  display: grid;
+  grid-template-columns: 1.19fr 1fr;
+  align-items: center;
+  padding: 29px 32px;
+  gap: 30px;
+}
+.finding h2 {
+  font-size: clamp(21px, 2.1vw, 28px);
+  margin: 12px 0 8px;
+  line-height: 1.36;
+}
+.finding p,
+.suggestion p {
+  color: #42536c;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.eyebrow {
+  font-size: 14px;
+  font-weight: 600;
+  color: #6444cd;
+  flex-wrap: wrap;
+}
+.eyebrow svg {
+  width: 18px;
+  height: 18px;
+}
+.caution {
+  font-size: 13px;
+  margin-top: 16px;
+  color: var(--muted);
+  align-items: flex-start;
+}
+.caution svg {
+  margin-top: 1px;
+}
+.mix {
+  display: flex;
+  gap: clamp(14px, 2vw, 36px);
+  align-items: center;
+  border-left: 1px solid #e9eaf1;
+  padding-left: clamp(20px, 2.2vw, 32px);
+}
+.ring {
+  width: clamp(124px, 12.2vw, 166px);
+  aspect-ratio: 1;
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+.ring svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ring strong {
+  letter-spacing: -0.7px;
+}
+.ring span {
+  font-size: 12px;
+  color: var(--muted);
+}
+#brief .other {
+  stroke: #92a4c3;
+  background: #92a4c3;
+}
+#brief .fresh {
+  stroke: #26aa95;
+  background: #26aa95;
+}
+#brief .repeated {
+  stroke: #7150db;
+  background: #7150db;
+}
+#brief .generated {
+  stroke: #354375;
+  background: #354375;
+}
+.parts {
+  flex: 1;
+}
+.parts > div {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 0;
+}
+.parts .key {
+  font-size: 13px;
+  color: #455671;
+}
+.parts b {
+  font-size: 15px;
+}
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  margin-top: 18px;
+  padding: 22px 28px;
+  border-color: #d8cff8;
+  background: linear-gradient(105deg, #f2efff, #faf9ff);
+}
+.pin {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border: 1px solid #dfd8fa;
+  color: #6143cd;
+  background: white;
+  border-radius: 12px;
+}
+.pin svg {
+  width: 23px;
+  height: 23px;
+}
+.suggestion h2 {
+  font-size: 18px;
+  margin-bottom: 6px;
+}
+.suggestion h2 span {
+  display: inline-block;
+  color: #5b3fc1;
+  margin-right: 12px;
+  border-right: 1px solid #cfc5ef;
+  padding-right: 12px;
+  line-height: 1.2;
+  font-size: 15px;
+}
+.suggestion p {
+  font-size: 14px;
+  line-height: 1.7;
+}
+.primary {
+  background: var(--purple);
+  color: white;
+  margin-left: auto;
+  border-radius: 9px;
+  padding: 12px 17px;
+  flex: none;
+  font-weight: 600;
+  box-shadow: 0 2px 5px #4521b41a;
+}
+.primary:hover {
+  color: white;
+  background: #4d31b9;
+}
+.rankings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 18px;
+  gap: 18px;
+}
+.ranking:only-child {
+  grid-column: 1 / -1;
+}
+.ranking {
+  padding: 22px 24px 12px;
+  align-self: start;
+}
+.rankTitle {
+  gap: 10px;
+}
+.rankTitle svg {
+  height: 19px;
+  width: 19px;
+  color: #6146c7;
+}
+.ranking > p {
+  color: var(--muted);
+  margin: 6px 0 14px;
+  font-size: 13px;
+}
+.rank {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.08fr) minmax(64px, 1.4fr) minmax(56px, auto) 14px;
+  align-items: center;
+  text-align: left;
+  border-top: 1px solid #ecedf3;
+  gap: 13px;
+  padding: 10px 4px;
+  width: 100%;
+}
+.rname {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.rname b {
+  font-weight: 600;
+}
+.rname small {
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+.rname > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.meter {
+  display: flex;
+  background: #eff2f8;
+  border-radius: 4px;
+  height: 10px;
+  overflow: hidden;
+}
+.rank > b {
+  text-align: right;
+  font-size: 15px;
+  font-weight: 600;
+}
+.rank svg {
+  color: #7e8ca7;
+}
+.rank:hover,
+.rank:focus-visible {
+  background: #f8f7fe;
+}
+.rank:hover svg {
+  color: var(--purple);
+}
+.basis {
+  align-items: start;
+  line-height: 1.7;
+  gap: 14px;
+  color: var(--muted);
+  margin: 21px 2px 10px;
+  font-size: 13px;
+}
+.basis b,
+.basis button {
+  flex: none;
+}
+.basis button {
+  color: #583abc;
+  font-weight: 600;
+  margin-left: auto;
+}
+.basis button:hover {
+  text-decoration: underline;
+}
+@media (max-width: 1010px) {
+  .reading {
+    grid-template-columns: 1fr 1fr;
+    padding: 20px;
+    gap: 16px;
+  }
+  .mix {
+    padding-left: 14px;
+  }
+  .rankings {
+    gap: 12px;
+  }
+  .ranking {
+    padding: 17px 14px 8px;
+  }
+  .rank {
+    gap: 7px;
+    grid-template-columns: minmax(128px, 1.3fr) 1fr auto 14px;
+  }
+  header .wrap {
+    gap: 16px;
+  }
+  #views {
+    gap: 11px;
+  }
+  .tools .meta {
+    display: none;
+  }
+}
+@media (max-width: 840px) {
+  :root {
+    --nav-h: 104px;
+  }
+  header .wrap {
+    flex-wrap: wrap;
+    gap: 0;
+    align-content: stretch;
+  }
+  #views {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: center;
+    gap: 0;
+    height: 44px;
+  }
+  #views button {
+    flex: 1;
+    justify-content: center;
+  }
+  .reading {
+    display: block;
+  }
+  .mix {
+    padding: 18px 0 0;
+    gap: 26px;
+    border: 0;
+    border-top: 1px solid #ecebf2;
+    margin-top: 16px;
+    justify-content: center;
+  }
+  .parts {
+    max-width: 300px;
+  }
+  .finding h2 {
+    margin-top: 9px;
+  }
+  .caution {
+    margin-top: 12px;
+  }
+  .rankings {
+    grid-template-columns: 1fr;
+  }
+  .suggestion {
+    gap: 12px;
+    padding: 17px;
+  }
+  .pin {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .briefTitle {
+    margin: 19px 0 12px;
+  }
+  .briefTitle h1 {
+    font-size: 21px;
+  }
+  .briefTitle div {
+    font-size: 12px;
+  }
+  .reading {
+    padding: 16px;
+  }
+  .mix {
+    gap: 12px;
+    padding-top: 12px;
+  }
+  .ring {
+    width: 29vw;
+  }
+  .ring span {
+    font-size: 10px;
+  }
+  .ring strong {
+    font-size: min(5vw, 18px) !important;
+    max-width: 77%;
+    line-height: 1.12;
+    text-align: center;
+  }
+  .parts > div {
+    gap: 6px;
+    padding: 6px 0;
+  }
+  .parts b {
+    font-size: 13px;
+  }
+  .parts .key {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .parts .key i {
+    height: 8px;
+    width: 8px;
+  }
+  .suggestion {
+    align-items: start;
+    flex-direction: column;
+    margin-top: 12px;
+  }
+  .suggestion h2 {
+    font-size: 16px;
+  }
+  .suggestion h2 span {
+    display: block;
+    border: 0;
+    margin-bottom: 8px;
+    font-size: 13px;
+  }
+  .primary {
+    width: 100%;
+    justify-content: center;
+  }
+  .rankings {
+    margin-top: 12px;
+  }
+  .basis {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .basis button {
+    margin: 5px 0;
+  }
+  header .tools {
+    gap: 5px;
+  }
+  #download {
+    font-size: 0;
+    gap: 0;
+    padding: 7px;
+  }
+  .tabs button {
+    padding: 6px;
+  }
+  .tabs small {
+    margin-left: 3px;
+  }
+}
+@media (max-width: 380px) {
+  .brand {
+    font-size: 15px;
+  }
+  .brand svg {
+    width: 21px;
+  }
+  .rank {
+    grid-template-columns: minmax(110px, 1.8fr) 1fr auto 11px;
+    font-size: 13px;
+  }
+}
+@media print {
+  header {
+    position: static;
+  }
+  header .tools,
+  #views,
+  .primary,
+  .basis button {
+    display: none;
+  }
+  .card {
+    break-inside: avoid;
+  }
+  body {
+    print-color-adjust: exact;
+  }
+}
+
+.source {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+#explainFigures {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #5843ae;
+}
+#explainFigures:hover {
+  text-decoration: underline;
+}
+.definitions:not([hidden]) {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 20px 24px;
+  margin-bottom: 16px;
+}
+.definitions p {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.sources {
+  border-top: 1px solid #d9cff8;
+  padding-top: 9px;
+  margin-top: 8px;
+}
+.origin p {
+  margin: 5px 0;
+}
+.sources button {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 0;
+  text-align: left;
+}
+.sources button:hover {
+  text-decoration: underline;
+}
+.sources button span {
+  overflow-wrap: anywhere;
+}
+.sources button b {
+  margin-left: auto;
+}
+.rpcells .currentCell {
+  outline: 2px solid #252e50;
+  outline-offset: 1px;
+}
+#full .rprow.located {
+  padding-left: 0;
+  box-shadow: none;
+}
+#full .rprow.located .jumplink {
+  color: #5332b4;
+  font-weight: bold;
+}
+.parts b,
+.rank > b {
+  white-space: nowrap;
+}
+@media (max-width: 840px) {
+  .definitions:not([hidden]) {
+    grid-template-columns: 1fr;
+    padding: 16px;
+    gap: 14px;
+  }
+  .source {
+    gap: 8px;
+  }
+  .briefTitle .source {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .brand {
+    height: 60px;
+  }
+  .rpcells button {
+    height: 24px;
+  }
+}
+@media (max-width: 380px) {
+  .parts .key {
+    font-size: 11px;
+  }
+}
+#toRow {
+  display: none;
+}
+@media (max-width: 970px) {
+  #toRow {
+    display: flex;
+  }
+}
+#full .groups .located {
+  padding: 10px 12px;
+}
+#full .tag {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rname small {
+  white-space: nowrap;
+}
+
+/* Keep the summary opt-in and separate from the complete audit export. */
+.briefTitle .source {
+  margin-left: auto;
+  margin-right: 8px;
+}
+#previewCard {
+  min-height: 38px;
+  color: #5533b8;
+  font-size: 14px;
+  border-color: #d8cff8;
+  white-space: nowrap;
+}
+#summaryCard {
+  padding: 22px;
+  width: min(620px, 94vw);
+  max-height: 92dvh;
+  background: white;
+  color: var(--ink);
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 18px 80px #141c3433;
+}
+#summaryCard::backdrop {
+  background: #111a36a1;
+}
+#summaryCard h2 {
+  font-size: 21px;
+}
+#dismissCard {
+  font-size: 24px;
+  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  background: var(--light);
+}
+#summaryCard p {
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 6px 0 14px;
+}
+#cardPreview {
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+#cardText {
+  resize: vertical;
+  font: inherit;
+  line-height: 1.55;
+  min-height: 100px;
+  padding: 10px 12px;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--light);
+  color: var(--ink);
+  border-radius: 9px;
+  margin: 10px 0 12px;
+}
+.cardActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.cardActions button {
+  font-size: 15px;
+  min-height: 44px;
+  margin: 0;
+  justify-content: center;
+}
+#cardStatus:empty, #saveCard[hidden] {
+  display: none;
+}
+.sources summary {
+  cursor: pointer;
+  color: #5533b8;
+  padding: 9px 0;
+}
+@media (max-width: 840px) {
+  .briefTitle .source {
+    order: 3;
+    margin-right: 0;
+  }
+}
+@media (max-width: 600px) {
+  #summaryCard {
+    padding: 16px;
+  }
+  #cardText {
+    font-size: 16px;
+    min-height: 146px;
+  }
+  .cardActions button {
+    flex: 1;
+    padding: 10px 6px;
+    width: auto;
+  }
+  #previewCard {
+    padding: 7px 10px;
+  }
+  .briefTitle {
+    margin-top: 10px;
+    gap: 5px;
+  }
+}
+#saveCard {
+  color: white;
+  background: var(--purple);
+  border-color: transparent;
+}
+#saveCard:hover {
+  background: #4d31b9;
+}
+
+.mobileTotal {
+  display: none;
+}
+@media (max-width: 600px) {
+  .mobileTotal {
+    display: inline;
+  }
+  .overviewCards {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .overviewCards .reading {
+    display: contents;
+  }
+  .overviewCards .finding, .overviewCards .mix {
+    padding: 15px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: white;
+  }
+  .overviewCards .mix {
+    order: 3;
+    margin: 0;
+  }
+  .suggestion {
+    margin-top: 0;
+    padding: 15px;
+  }
+  .finding p, .suggestion p {
+    line-height: 1.6;
+  }
+  .finding h2 {
+    text-wrap: balance;
+  }
+  .caution {
+    margin-top: 8px;
+  }
+  #explainFigures {
+    min-height: 30px;
+  }
+  .btn#lang, .btn#download {
+    min-height: 38px;
+    min-width: 38px;
+    justify-content: center;
+  }
+}
+@media print {
+  #previewCard, #summaryCard {
+    display: none;
+  }
+}
+
+.trial {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: clamp(16px, 4vw, 54px);
+  row-gap: 12px;
+  padding-bottom: 14px;
+}
+.trial .eyebrow {
+  color: #5740b4;
+  font-weight: 600;
+}
+.trial h2 {
+  margin: 6px 0 3px;
+  font-size: 20px;
+}
+.trial .primary {
+  margin: 12px 0 0;
+  padding: 10px 15px;
+}
+.trial .control {
+  background: #fff;
+  border: 1px solid #dedaf3;
+  border-radius: 12px;
+  padding: 15px 20px;
+}
+.trial label, .scale, .effect {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.trial label {
+  font-weight: 600;
+}
+.trial label strong, .effect output {
+  color: #5431bf;
+}
+#keep {
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin: 2px 0 0;
+  accent-color: var(--purple);
+  cursor: pointer;
+}
+.scale, .trial .control p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.effect {
+  justify-content: flex-start;
+  margin: 4px 0 2px;
+}
+.effect output {
+  font-weight: 700;
+  font-size: 26px;
+}
+.calculation {
+  grid-column: 1 / -1;
+  border-top: 1px solid #dedaf3;
+  padding-top: 6px;
+}
+.calculation p {
+  margin: 2px 0 5px;
+}
+#trialExtra {
+  margin-top: 14px;
+}
+#trialExtra summary, .calculation summary {
+  padding: 6px 0;
+  font-weight: 600;
+  color: #5234ad;
+  cursor: pointer;
+}
+@media (max-width: 710px) {
+  .trial {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px 14px 8px;
+    row-gap: 9px;
+  }
+  .trial .control { padding: 12px 14px; }
+  .trial .primary {
+    background: transparent;
+    color: #5133b5;
+    margin-top: 2px;
+    box-shadow: none;
+    padding: 8px 0;
+    justify-content: flex-start;
+  }
+  .trial h2 { font-size: 17px; margin-top: 4px; }
+  .trial #keep { height: 38px; }
+  .calculation { padding-top: 2px; }
+  .effect output { font-size: 24px; }
+}
+@media print {
+  .trial #keep, .trial .scale { display: none; }
+}
+#examples {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 1180px;
+  margin: 14px auto 0;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+#examples a {
+  padding: 9px 13px;
+  text-decoration: none;
+  color: #475771;
+  font-weight: 600;
+  border-radius: 8px;
+}
+#examples a[aria-current], #examples a:hover {
+  background: #e7e2fd;
+  color: #5334b9;
+}
+#examples a:last-child {
+  margin-left: auto;
+  color: #4e34a7;
+}
+#examples + #brief .briefTitle { margin-top: 14px; }
+@media (max-width: 520px) {
+  #examples { margin-top: 5px; padding-bottom: 5px; gap: 0; flex-wrap: wrap; }
+  #examples a { padding: 10px 6px; font-size: clamp(11px, 3.1vw, 13px); }
+}
+@media print {
+  #examples { display: none; }
+}
+
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="0" y="0" width="32" height="32" rx="9" fill="#6646dd" />
+            <path d="M8 9h15M8 16h9M14 23h10" stroke="#fff" stroke-width="3.3" stroke-linecap="round" />
+            <circle cx="23" cy="16" r="2.25" fill="#83f4da" /></svg
+          >SpanCensus
+        </div>
+        <nav id="views" aria-label="Report">
+          <button id="briefBtn" aria-controls="brief" aria-pressed="true"></button>
+          <button id="fullBtn" aria-controls="full" aria-pressed="false"></button>
+        </nav>
+        <div class="tools">
+          <div class="meta"><i></i><span id="local"></span></div>
+          <button class="btn" id="lang"></button><button class="btn" id="download"></button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap"><nav id="examples" aria-label="Examples"><a data-page="index.html" data-en="Reused input" data-zh="重复输入" href="index.html">Reused input</a><a data-page="loop.html" data-en="Tool loop" data-zh="工具循环" href="loop.html" aria-current="page">Tool loop</a><a data-page="baseline.html" data-en="Compare" data-zh="用量对比" href="baseline.html">Compare</a><a href="https://github.com/LoveMiku831/SpanCensus" rel="noreferrer">GitHub &#8599;</a></nav>
+      <section id="brief" aria-labelledby="briefBtn"></section>
+      <section id="full" aria-labelledby="fullBtn" hidden>
+        <section id="overview"></section>
+        <section class="card evidence" id="behavior" hidden></section>
+        <section class="replaybox" id="replay" hidden></section>
+        <section class="card evidence" id="lifetime" hidden></section>
+        <div class="grid" id="chain">
+          <section class="card">
+            <div class="head">
+              <div class="row">
+                <h2 id="title"></h2>
+                <div id="traces"></div>
+              </div>
+              <div class="row controls">
+                <div class="tabs" id="filters"></div>
+                <label class="search"><span id="glass"></span><input id="query" type="search" /></label>
+              </div>
+            </div>
+            <div class="list">
+              <table>
+                <thead id="columns"></thead>
+                <tbody id="rows"></tbody>
+              </table>
+            </div>
+            <div class="foot row"><span id="totals"></span><button id="expand"></button></div>
+          </section>
+          <aside class="card panel" id="detail" aria-live="polite"></aside>
+        </div>
+      </section>
+      <footer id="footer"></footer>
+    </main>
+    <dialog id="summaryCard" aria-labelledby="cardTitle" aria-describedby="cardPrivacy">
+      <div class="row">
+        <h2 id="cardTitle"></h2>
+        <button id="dismissCard" autofocus>×</button>
+      </div>
+      <p id="cardPrivacy"></p>
+      <canvas width="1200" height="630" id="cardPreview" aria-hidden="true"></canvas>
+      <textarea id="cardText" rows="3" readonly></textarea>
+      <div class="cardActions">
+        <button class="btn" id="copyCard"></button>
+        <button class="btn" id="saveCard"></button>
+      </div>
+      <p role="status" id="cardStatus"></p>
+    </dialog>
+    <script type="application/json" id="data">
+      {"report":{"schema":1,"summary":{"raw":8520,"counted":8520,"overlap":0,"pending":0,"copies":0,"input":8100,"output":420,"cache_read":2560,"cache_write":null,"reasoning":null,"rollup":0,"response":0,"delivery":0,"review":0,"calls":12,"spans":22},"traces":[{"id":"00000000000000000000000000000001","spans":[{"id":"0000000000000001","parent":null,"operation":"invoke_agent","name":"live","depth":0,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":8100,"tree_output":420,"tree_calls":12},{"id":"0000000000000002","parent":"0000000000000001","operation":"execute_tool","name":"execute_tool","depth":1,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":0,"tree_output":0,"tree_calls":0},{"id":"0000000000000003","parent":"0000000000000001","operation":"execute_tool","name":"execute_tool","depth":1,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":0,"tree_output":0,"tree_calls":0},{"id":"0000000000000004","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":700,"output":40,"total":null,"cache_read":0,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":740,"counted":740,"overlap":0,"pending":0,"tree_input":700,"tree_output":40,"tree_calls":1},{"id":"0000000000000005","parent":"0000000000000001","operation":"execute_tool","name":"execute_tool","depth":1,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":0,"tree_output":0,"tree_calls":0},{"id":"0000000000000006","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":800,"output":40,"total":null,"cache_read":512,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":840,"counted":840,"overlap":0,"pending":0,"tree_input":800,"tree_output":40,"tree_calls":1},{"id":"0000000000000007","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":900,"output":40,"total":null,"cache_read":512,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":940,"counted":940,"overlap":0,"pending":0,"tree_input":900,"tree_output":40,"tree_calls":1},{"id":"0000000000000008","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":1000,"output":40,"total":null,"cache_read":512,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":1040,"counted":1040,"overlap":0,"pending":0,"tree_input":1000,"tree_output":40,"tree_calls":1},{"id":"0000000000000009","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":1100,"output":40,"total":null,"cache_read":512,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":1140,"counted":1140,"overlap":0,"pending":0,"tree_input":1100,"tree_output":40,"tree_calls":1},{"id":"000000000000000a","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":1200,"output":40,"total":null,"cache_read":512,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":1240,"counted":1240,"overlap":0,"pending":0,"tree_input":1200,"tree_output":40,"tree_calls":1},{"id":"000000000000000b","parent":"0000000000000001","operation":"execute_tool","name":"execute_tool","depth":1,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":0,"tree_output":0,"tree_calls":0},{"id":"000000000000000c","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":400,"output":30,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":430,"counted":430,"overlap":0,"pending":0,"tree_input":400,"tree_output":30,"tree_calls":1},{"id":"000000000000000d","parent":"0000000000000001","operation":"execute_tool","name":"execute_tool","depth":1,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":0,"tree_output":0,"tree_calls":0},{"id":"000000000000000e","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":400,"output":30,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":430,"counted":430,"overlap":0,"pending":0,"tree_input":400,"tree_output":30,"tree_calls":1},{"id":"000000000000000f","parent":"0000000000000001","operation":"execute_tool","name":"execute_tool","depth":1,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":0,"tree_output":0,"tree_calls":0},{"id":"0000000000000010","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":400,"output":30,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":430,"counted":430,"overlap":0,"pending":0,"tree_input":400,"tree_output":30,"tree_calls":1},{"id":"0000000000000011","parent":"0000000000000001","operation":"execute_tool","name":"execute_tool","depth":1,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":0,"tree_output":0,"tree_calls":0},{"id":"0000000000000012","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":400,"output":30,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":430,"counted":430,"overlap":0,"pending":0,"tree_input":400,"tree_output":30,"tree_calls":1},{"id":"0000000000000013","parent":"0000000000000001","operation":"execute_tool","name":"execute_tool","depth":1,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":0,"tree_output":0,"tree_calls":0},{"id":"0000000000000014","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":400,"output":30,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":430,"counted":430,"overlap":0,"pending":0,"tree_input":400,"tree_output":30,"tree_calls":1},{"id":"0000000000000015","parent":"0000000000000001","operation":"execute_tool","name":"execute_tool","depth":1,"offset_ms":null,"duration_ms":null,"input":null,"output":null,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"context","issues":[],"copies":0,"target":null,"raw":0,"counted":0,"overlap":0,"pending":0,"tree_input":0,"tree_output":0,"tree_calls":0},{"id":"0000000000000016","parent":"0000000000000001","operation":"chat","name":"chat","depth":1,"offset_ms":null,"duration_ms":null,"input":400,"output":30,"total":null,"cache_read":null,"cache_write":null,"reasoning":null,"decision":"counted","issues":[],"copies":0,"target":null,"raw":430,"counted":430,"overlap":0,"pending":0,"tree_input":400,"tree_output":30,"tree_calls":1}],"summary":{"raw":8520,"counted":8520,"overlap":0,"pending":0,"copies":0,"input":8100,"output":420,"cache_read":2560,"cache_write":null,"reasoning":null,"rollup":0,"response":0,"delivery":0,"review":0,"calls":12,"spans":22}}],"baseline":null,"delta":null,"changes":[],"session":{"source":"live","open_capture":0,"tools":9,"results":9},"replay":{"mode":"observed","tokenizer":"bytes","summary":{"first_tokens":849,"repeat_tokens":627,"uncached_min":0,"uncached_max":627,"results":9,"repeated_results":2,"repeat_appearances":4,"excluded_calls":0,"partial_results":0,"unsupported_results":0,"resets":0,"revisions":1},"traces":{"00000000000000000000000000000001":{"summary":{"first_tokens":849,"repeat_tokens":627,"uncached_min":0,"uncached_max":627,"results":9,"repeated_results":2,"repeat_appearances":4,"excluded_calls":0,"partial_results":0,"unsupported_results":0,"resets":0,"revisions":1},"results":[{"version":1,"tool":"0000000000000002","name":"execute_tool","tokens":207,"bytes":828,"ranges":[[1,2],[5,6]],"repeat_calls":3,"repeat_tokens":621},{"version":1,"tool":"0000000000000005","name":"execute_tool","tokens":6,"bytes":21,"ranges":[[2,3]],"repeat_calls":1,"repeat_tokens":6},{"version":2,"tool":"0000000000000002","name":"execute_tool","tokens":3,"bytes":11,"ranges":[[3,3]],"repeat_calls":0,"repeat_tokens":0},{"version":1,"tool":"000000000000000b","name":"execute_tool","tokens":207,"bytes":828,"ranges":[[7,7]],"repeat_calls":0,"repeat_tokens":0},{"version":1,"tool":"000000000000000d","name":"execute_tool","tokens":4,"bytes":16,"ranges":[[8,8]],"repeat_calls":0,"repeat_tokens":0},{"version":1,"tool":"000000000000000f","name":"execute_tool","tokens":207,"bytes":828,"ranges":[[9,9]],"repeat_calls":0,"repeat_tokens":0},{"version":1,"tool":"0000000000000011","name":"execute_tool","tokens":4,"bytes":16,"ranges":[[10,10]],"repeat_calls":0,"repeat_tokens":0},{"version":1,"tool":"0000000000000013","name":"execute_tool","tokens":207,"bytes":828,"ranges":[[11,11]],"repeat_calls":0,"repeat_tokens":0},{"version":1,"tool":"0000000000000015","name":"execute_tool","tokens":4,"bytes":16,"ranges":[[12,12]],"repeat_calls":0,"repeat_tokens":0}],"requests":[{"number":1,"span":"0000000000000004","first_tokens":207,"repeat_tokens":0,"uncached_min":0,"uncached_max":0,"input":700,"cache_read":0,"us":3000},{"number":2,"span":"0000000000000006","first_tokens":6,"repeat_tokens":207,"uncached_min":0,"uncached_max":207,"input":800,"cache_read":512,"us":6000},{"number":3,"span":"0000000000000007","first_tokens":3,"repeat_tokens":6,"uncached_min":0,"uncached_max":6,"input":900,"cache_read":512,"us":8000},{"number":4,"span":"0000000000000008","first_tokens":0,"repeat_tokens":0,"uncached_min":0,"uncached_max":0,"input":1000,"cache_read":512,"us":10000},{"number":5,"span":"0000000000000009","first_tokens":0,"repeat_tokens":207,"uncached_min":0,"uncached_max":207,"input":1100,"cache_read":512,"us":12000},{"number":6,"span":"000000000000000a","first_tokens":0,"repeat_tokens":207,"uncached_min":0,"uncached_max":207,"input":1200,"cache_read":512,"us":14000},{"number":7,"span":"000000000000000c","first_tokens":207,"repeat_tokens":0,"uncached_min":0,"uncached_max":0,"input":400,"cache_read":null,"us":18000},{"number":8,"span":"000000000000000e","first_tokens":4,"repeat_tokens":0,"uncached_min":0,"uncached_max":0,"input":400,"cache_read":null,"us":21000},{"number":9,"span":"0000000000000010","first_tokens":207,"repeat_tokens":0,"uncached_min":0,"uncached_max":0,"input":400,"cache_read":null,"us":24000},{"number":10,"span":"0000000000000012","first_tokens":4,"repeat_tokens":0,"uncached_min":0,"uncached_max":0,"input":400,"cache_read":null,"us":27000},{"number":11,"span":"0000000000000014","first_tokens":207,"repeat_tokens":0,"uncached_min":0,"uncached_max":0,"input":400,"cache_read":null,"us":30000},{"number":12,"span":"0000000000000016","first_tokens":4,"repeat_tokens":0,"uncached_min":0,"uncached_max":0,"input":400,"cache_read":null,"us":33000}],"lifecycle":{"closed":true,"requests":[{"number":1,"span":"0000000000000004","us":3000,"moves":[["first","0000000000000002",1]]},{"number":2,"span":"0000000000000006","us":6000,"moves":[["repeat","0000000000000002",1],["first","0000000000000005",1]]},{"number":3,"span":"0000000000000007","us":8000,"moves":[["revised","0000000000000002",2],["first","0000000000000002",2],["repeat","0000000000000005",1]]},{"number":4,"span":"0000000000000008","us":10000,"moves":[["omitted","0000000000000002",2],["omitted","0000000000000005",1]]},{"number":5,"span":"0000000000000009","us":12000,"moves":[["revised","0000000000000002",1],["returned","0000000000000002",1]]},{"number":6,"span":"000000000000000a","us":14000,"moves":[["repeat","0000000000000002",1]]},{"number":7,"span":"000000000000000c","us":18000,"moves":[["omitted","0000000000000002",1],["first","000000000000000b",1]]},{"number":8,"span":"000000000000000e","us":21000,"moves":[["omitted","000000000000000b",1],["first","000000000000000d",1]]},{"number":9,"span":"0000000000000010","us":24000,"moves":[["omitted","000000000000000d",1],["first","000000000000000f",1]]},{"number":10,"span":"0000000000000012","us":27000,"moves":[["omitted","000000000000000f",1],["first","0000000000000011",1]]},{"number":11,"span":"0000000000000014","us":30000,"moves":[["omitted","0000000000000011",1],["first","0000000000000013",1]]},{"number":12,"span":"0000000000000016","us":33000,"moves":[["omitted","0000000000000013",1],["first","0000000000000015",1]]}],"versions":[{"tool":"0000000000000002","version":1,"bytes":828,"tokens":207,"partial":false,"produced_us":1000,"first":1,"last":6,"appearances":4},{"tool":"0000000000000003","version":1,"bytes":23,"tokens":6,"partial":false,"produced_us":2000,"first":null,"last":null,"appearances":0},{"tool":"0000000000000005","version":1,"bytes":21,"tokens":6,"partial":false,"produced_us":5000,"first":2,"last":3,"appearances":2},{"tool":"0000000000000002","version":2,"bytes":11,"tokens":3,"partial":false,"produced_us":null,"first":3,"last":3,"appearances":1},{"tool":"000000000000000b","version":1,"bytes":828,"tokens":207,"partial":false,"produced_us":17000,"first":7,"last":7,"appearances":1},{"tool":"000000000000000d","version":1,"bytes":16,"tokens":4,"partial":false,"produced_us":20000,"first":8,"last":8,"appearances":1},{"tool":"000000000000000f","version":1,"bytes":828,"tokens":207,"partial":false,"produced_us":23000,"first":9,"last":9,"appearances":1},{"tool":"0000000000000011","version":1,"bytes":16,"tokens":4,"partial":false,"produced_us":26000,"first":10,"last":10,"appearances":1},{"tool":"0000000000000013","version":1,"bytes":828,"tokens":207,"partial":false,"produced_us":29000,"first":11,"last":11,"appearances":1},{"tool":"0000000000000015","version":1,"bytes":16,"tokens":4,"partial":false,"produced_us":32000,"first":12,"last":12,"appearances":1}],"pending_usage":0,"unseen":1}}}},"detection":{"summary":{"repeated_read":2,"empty_search":3,"repeated_empty_search":2,"search_streak":0,"loop":1,"read":4,"search":4,"lookup":0,"other":1,"error":0,"parallel":0,"revisit":0,"serial":8,"serial_search":4},"traces":{"00000000000000000000000000000001":{"summary":{"repeated_read":2,"empty_search":3,"repeated_empty_search":2,"search_streak":0,"loop":1,"read":4,"search":4,"lookup":0,"other":1,"error":0,"parallel":0,"revisit":0,"serial":8,"serial_search":4},"findings":[{"kind":"empty_search","tool":"000000000000000d","previous":null},{"kind":"repeated_read","tool":"000000000000000f","previous":"000000000000000b"},{"kind":"empty_search","tool":"0000000000000011","previous":"000000000000000d"},{"kind":"repeated_read","tool":"0000000000000013","previous":"000000000000000f"},{"kind":"empty_search","tool":"0000000000000015","previous":"0000000000000011"},{"kind":"loop","first":"000000000000000b","tool":"0000000000000015","period":2,"length":6,"cycles":3,"pattern":["000000000000000b","000000000000000d"]}]}}}},"guide":{"open_capture":"Live capture is still open or truncated. Check for a final end event.","usage_gap":"Independent totals disagree with the call records. Check for missing or partial stream events.","counted":"A model call with a complete token pair. Equal amounts on separate calls are allowed.","context":"A structural span. Follow its children to see the work performed.","rollup":"The wrapper's input and output each match counted descendants. Sum the descendants once.","response":"Same provider, response ID and token pair in this trace. Count the selected model span once.","delivery":"The same trace ID and span ID arrived again. Deduplicate exports before summing.","parent_gap":"Wrapper usage differs from counted descendants. Check sampling and instrumentation boundaries.","no_child":"Only a wrapper reports usage here. Export the underlying inference spans to verify it.","missing_usage":"Inference usage is incomplete. Capture input and output, including explicit zeroes.","unknown":"Usage on an unrecognized operation. Add a supported operation or OpenInference kind.","orphan":"Parent missing in this file. Check the export window or sampling configuration.","response_conflict":"Same response identity with incompatible usage. Check the provider record before summing.","unmatched_fetch":"A response retrieval lacks a matching inference span. Check the original generation.","alias_conflict":"Two token fields disagree. Check the instrumentations that set these attributes.","detail_conflict":"A token breakdown exceeds its parent total. Check inclusive cache and reasoning semantics.","nested":"Equal nested model usage without two comparable response IDs. Both kept. Verify the SDK and gateway.","no_usage":"No supported usage was observed. Check the exporter and selected time window."},"demo":true,"plan":{"available":true,"trace_index":0,"result_index":0,"first_call":1,"repeat_calls":3,"tokens_per_copy":207,"keep":103,"fewer_tokens":312,"projected_input":7788,"projected_repeats":315,"uncached_min":0,"uncached_max":312,"unknown_cache_calls":0}}
+    </script>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const { report: r, guide, demo, plan } = JSON.parse($("data").textContent);
+      const { summary: s, baseline: b, delta: d } = r;
+      const esc = (value) =>
+        String(value).replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+      const fmt = (n) => (n == null ? "—" : n.toLocaleString("en-US"));
+      const signed = (n) => (n > 0 ? "+" + fmt(n) : fmt(n));
+      const showcase = document.getElementById("examples");
+      const language = showcase && new URLSearchParams(location.search).get("lang");
+      let zh = language === "zh" || (language !== "en" && /^zh/i.test(navigator.language)),
+        traceIndex = 0,
+        selected,
+        mode = "all";
+      const tr = (en, cn) => (zh ? cn : en);
+      const folded = new Set();
+      const icons = {
+        search: '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>',
+        down: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+        parent:
+          '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M6.5 10v7.5H14"/>',
+        model: '<path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9"/>',
+        tool: '<path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/>',
+        next: '<path d="m9 6 6 6-6 6"/>',
+        layers: '<path d="M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
+      };
+      const icon = (key) =>
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        icons[key] +
+        "</svg>";
+      const guides = {
+        counted: "输入与输出记录完整。不同调用即使用量相同也会分别计入。",
+        context: "该节点描述执行过程。分支用量来自下级调用。",
+        rollup: "该节点的输入、输出分别与已计入的下级合计相同。仅计入下级用量。",
+        response: "同一条链上，供应商、响应 ID 和用量均相同。仅计入一次。",
+        delivery: "相同的链 ID 和节点 ID 被重复投递，额外副本已剔除。",
+        parent_gap: "父级用量与已计入的下级合计不符。请检查采样和埋点范围。",
+        no_child: "仅有汇总用量，缺少可核对的下级调用。",
+        missing_usage: "用量不完整。请记录输入与输出，零值也要明确记录。",
+        unknown: "无法识别该操作。请标明模型调用类型。",
+        orphan: "当前文件中缺少父节点。请检查采样或导出范围。",
+        response_conflict: "同一响应的用量不一致，请对照供应商记录。",
+        unmatched_fetch: "找不到对应的模型生成记录。",
+        alias_conflict: "不同字段的用量冲突，请检查埋点。",
+        detail_conflict: "明细超过总量，请核对缓存或推理字段的含义。",
+        nested: "嵌套调用用量相同，缺少可对照的响应 ID。两笔暂时保留，请复核。",
+        no_usage: "没有发现支持的用量字段。请检查导出配置。",
+        open_capture: "采集尚未结束或文件被截断，请检查末尾的结束事件。",
+        usage_gap: "独立汇总与逐次记录不符，请检查缺失或不完整的流式事件。",
+      };
+      const explain = (key) => (zh ? guides[key] : guide[key]);
+      const decision = (x) => (x.issues.length ? "warn" : x.decision);
+      const badge = (x) => {
+        const k = decision(x);
+        const title = {
+          counted: tr("Counted", "计入"),
+          rollup: tr("Rollup", "汇总"),
+          context: tr("Context", "过程"),
+          response: tr("Same response", "重复响应"),
+          warn: tr("Review", "待复核"),
+        }[k];
+        const copies = x.copies ? tr(" · " + x.copies + " dup", " · " + x.copies + " 副本") : "";
+        return `<span class="tag ${k}" title="${title + copies}">${x.copies && k === "counted" ? tr("Kept", "计入") : title}${copies}</span>`;
+      };
+      const active = () => r.traces[traceIndex];
+      const all = () => active().spans;
+      const lookup = (id) => all().find((x) => x.id === id);
+      const traceName = (t) => t.id.slice(0, 8) + "…" + t.id.slice(-6);
+      const stat = (n, singular, plural, cn) => fmt(n) + " " + tr(n === 1 ? singular : plural, cn);
+      const optionText = (t, i) => `${i + 1} · ${traceName(t)} · ${fmt(t.summary.counted)}`;
+      function changes() {
+        if (!r.changes.length) return "";
+        const first = r.changes[0];
+        const label =
+          tr("Largest change", "最大变化") + " · " + esc(first.name) + " " + signed(first.delta.counted);
+        const items = r.changes.map((x, i) => {
+          const v = x.delta;
+          return `<div data-group="${i}"><b>${esc(x.name)} · ${esc(x.operation)}</b><span>${fmt(x.before.counted)} → ${fmt(x.after.counted)}  (${signed(v.counted)})</span><span>${tr("Input", "输入")} ${signed(v.input)} · ${tr("Output", "输出")} ${signed(v.output)} · ${tr("Calls", "调用")} ${signed(v.calls)}</span></div>`;
+        });
+        return `<details class="groups"><summary>${label}</summary>${items.join("")}</details>`;
+      }
+      function overview() {
+        const parts = [
+          ["counted", tr("Counted", "计入")],
+          ["rollup", tr("Parent rollups", "父级汇总")],
+          ["response", tr("Same response", "重复响应")],
+          ["delivery", tr("Redelivery", "重复投递")],
+          ["pending", tr("Pending", "待核用量")],
+        ];
+        const info = [
+          ...(r.session
+            ? [
+                esc(r.session.source),
+                stat(r.replay.summary.results, "tool result", "tool results", "份工具结果"),
+              ]
+            : []),
+          stat(r.traces.length, "trace", "traces", "条调用链"),
+          stat(s.spans, "span", "spans", "个节点"),
+          stat(s.calls, "model call", "model calls", "次模型调用"),
+        ].join("  ·  ");
+        const pct =
+          b && b.counted
+            ? " (" + (d.counted > 0 ? "+" : "") + ((d.counted / b.counted) * 100).toFixed(1) + "%)"
+            : "";
+        const change = b
+          ? `<b>${signed(d.counted)}${pct}</b>${tr("vs. " + fmt(b.counted) + " baseline", "基线 " + fmt(b.counted))}`
+          : `${fmt(s.input)} ${tr("input", "输入")}  ·  ${fmt(s.output)} ${tr("output", "输出")}`;
+        const diff = d
+          ? `<div class="compare"><strong>${tr("Change vs. baseline", "与基线对比")}</strong>${[
+              ["raw", tr("Reported", "原始")],
+              ["counted", tr("Counted", "计入")],
+              ["overlap", tr("Overlap", "重复上报")],
+              ["pending", tr("Pending", "待核")],
+            ]
+              .map(([k, label]) => `<span>${label} <strong>${signed(d[k])}</strong></span>`)
+              .join("")}</div>`
+          : "";
+        const gaps = r.traces
+          .filter((t) => t.verification && (t.verification.input_gap || t.verification.output_gap))
+          .map(
+            (t) =>
+              tr("Usage gap", "用量差额") +
+              " " +
+              traceName(t) +
+              " · " +
+              tr("input", "输入") +
+              " " +
+              signed(t.verification.input_gap) +
+              " / " +
+              tr("output", "输出") +
+              " " +
+              signed(t.verification.output_gap),
+          );
+        const alerts =
+          gaps.map((g) => '<div class="warn alert">' + g + "</div>").join("") +
+          (r.failed_gates || [])
+            .map((m) => `<div class="warn alert">${tr("Gate failed", "检查未通过")} · ${esc(m)}</div>`)
+            .join("");
+        $("overview").innerHTML = `
+ <div class="row intro"><div><h1>${tr("Token reconciliation", "Token 用量核对")}</h1><p>${info}</p></div>
+ <div class="status ${s.review || !s.calls ? "warn" : ""}">${s.review ? stat(s.review, "span to review", "spans to review", "个节点待复核") : !s.calls ? tr("No counted calls", "没有可计入的调用") : tr("Usage reconciled", "用量记录已核对")}</div></div>
+ <section class="summary card">
+ <div class="total"><div class="kicker">${icon("layers")} ${tr("Counted tokens", "计入的 Token")}</div>
+ <div class="big">${fmt(s.counted)}</div><div class="change">${change}</div></div>
+ <div class="breakdown">
+ <div class="row"><h2>${tr(fmt(s.raw) + " tokens reported", "原始合计 " + fmt(s.raw) + " token")}</h2>
+ <span class="muted">${fmt(s.overlap)} ${tr("overlapping tokens", "重复上报的 token")}</span></div>
+ <div class="bar">${parts
+   .filter(([k]) => s[k])
+   .map(([k, l]) => `<div class="${k}" style="flex:${s[k]}" title="${l} · ${fmt(s[k])}"></div>`)
+   .join("")}</div>
+ <div class="legend">${parts.map(([k, l]) => `<div><div class="key"><i class="${k}"></i>${l}</div><strong>${fmt(s[k])}</strong></div>`).join("")}</div>
+ </div></section>${diff}${changes()}${b && (b.review || !b.calls) ? `<div class="warn alert">${tr("Check the baseline for unresolved or missing usage.", "请检查基线中待复核或缺失的用量。")}</div>` : ""}${alerts}`;
+      }
+      let pageStart = 0,
+        limit = 128;
+      function behaviorView(data) {
+        const panel = $("behavior");
+        if (!data) {
+          panel.hidden = true;
+          return;
+        }
+        const m = data.summary,
+          examined = m.read + m.search + m.lookup,
+          total = examined + m.other + m.error;
+        panel.hidden = !total;
+        if (!total) return;
+        const labels = {
+          all: tr("All", "全部"),
+          loop: tr("Loop", "调用循环"),
+          search_streak: tr("Miss streak", "连续零命中"),
+          repeated_read: tr("Repeated read", "重复读取"),
+          empty_search: tr("Empty search", "零命中搜索"),
+          revisit: tr("Read after interruption", "间隔后重读"),
+        };
+        const order = Object.keys(labels);
+        const findings = [...data.findings].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+        const tabs = order
+          .filter((k) => k === "all" || m[k])
+          .map(
+            (k) =>
+              `<button type="button" data-rule="${k}" aria-pressed="${k === "all"}">${labels[k]}<b>${fmt(k === "all" ? findings.length : m[k])}</b></button>`,
+          )
+          .join("");
+        const note = tr("No matching patterns among eligible calls.", "可分析的调用中未发现匹配模式。");
+        const none = tr(
+          "No eligible operations. Capture tool names, arguments and text at completion.",
+          "缺少可分析的操作。请在工具完成时传入名称、参数和返回文本。",
+        );
+        panel.innerHTML = `<div class="row"><h2>${tr("Tool behavior", "工具调用行为")}</h2><span class="muted">${tr("Eligible", "可分析")} ${fmt(examined)} / ${fmt(total)} · ${tr("Unclassified", "未分类")} ${fmt(m.other)} · ${tr("Errors", "报错")} ${fmt(m.error)} · ${tr("Parallel", "并行")} ${fmt(m.parallel)}</span></div>
+         ${findings.length ? '<div class="patternTabs">' + tabs + "</div>" : '<p class="muted">' + (examined ? note : none) + "</p>"}
+         <div class="events"></div>`;
+        const pointer = (id) => `<button data-go="${id}">#${parseInt(id, 16)}</button>`;
+        function item(f) {
+          const hints = {
+            loop: tr(
+              "Stable arguments and results. Check the stop condition.",
+              "参数与结果重复，请检查终止条件。",
+            ),
+            search_streak: tr(
+              "Consecutive misses. Check the scope or query.",
+              "连续搜索未命中，请检查范围或关键词。",
+            ),
+            repeated_read: tr(
+              "Same arguments and text. Check if the earlier read can be reused.",
+              "参数和文本相同，请检查能否复用上次读取。",
+            ),
+            empty_search: f.previous
+              ? tr("Same query missed again. Check filters.", "同一查询再次未命中，请检查过滤条件。")
+              : tr("Explicit zero results. This can be intentional.", "明确返回零条结果，可能符合预期。"),
+            revisit: tr(
+              "Identical read after a possible state change. Review only.",
+              "中间操作可能改变状态，仅供复查。",
+            ),
+          };
+          const from = f.first || f.previous,
+            isLoop = f.kind === "loop";
+          const title =
+            f.kind === "empty_search" && f.previous ? tr("Repeated miss", "重复零命中") : labels[f.kind];
+          const number = isLoop ? ` · ${f.period} × ${f.cycles}` : f.length ? ` · ${f.length}` : "";
+          const links = isLoop
+            ? f.pattern.map(pointer).join(" → ") + " … " + pointer(f.tool)
+            : (from ? pointer(from) + " → " : "") + pointer(f.tool);
+          return `<div class="event diagnostic" data-finding="${f.tool}"><strong class="${isLoop ? "flag" : ""}">${title}${number}</strong><div class="pointers">${links}</div><span class="hint">${hints[f.kind]}</span></div>`;
+        }
+        const filter = (rule) => {
+          panel
+            .querySelectorAll("[data-rule]")
+            .forEach((b) => b.setAttribute("aria-pressed", b.dataset.rule === rule));
+          panel.querySelector(".events").innerHTML = findings
+            .filter((f) => rule === "all" || rule === f.kind)
+            .map(item)
+            .join("");
+        };
+        filter("all");
+        panel.onclick = (e) => {
+          const b = e.target.closest("button");
+          if (b?.dataset.go) jump(b.dataset.go);
+          if (b?.dataset.rule) filter(b.dataset.rule);
+        };
+      }
+      function lifecycleView(live) {
+        const panel = $("lifetime");
+        panel.hidden = !live;
+        if (!live) return;
+        const labels = {
+          first: tr("First", "首次"),
+          repeat: tr("Repeat", "重复"),
+          omitted: tr("Omitted", "移除"),
+          returned: tr("Returned", "再次出现"),
+          revised: tr("Changed", "版本切换"),
+        };
+        const tag = (tool, v) => "#" + parseInt(tool, 16) + ".v" + v;
+        const items = live.versions
+          .filter((v) => v.produced_us !== null)
+          .map((v) => [
+            v.produced_us,
+            `<button data-go="${v.tool}">${tr("Produced", "工具返回")} ${tag(v.tool, v.version)}</button><span class="muted">${fmt(v.bytes)} B · ${v.first === null ? tr("Never observed in a request", "未在请求中出现") : tr("First in request ", "首次出现在请求 ") + v.first}${v.partial ? tr(" · incomplete", " · 不完整") : ""}</span>`,
+          ]);
+        for (const q of live.requests) {
+          const moves = q.moves.map(
+            ([action, tool, v]) =>
+              `<button class="${action}" data-go="${tool}">${labels[action]} ${tag(tool, v)}</button>`,
+          );
+          items.push([
+            q.us,
+            `<button data-go="${q.span}">${tr("Request", "请求")} ${q.number}</button> ${moves.join("")}`,
+          ]);
+        }
+        const rows = items
+          .sort((a, b) => a[0] - b[0])
+          .map(([us, html]) => `<div class="event"><time>+${(us / 1000).toFixed(3)} ms</time>${html}</div>`);
+        panel.innerHTML = `<div class="row"><h2>${tr("Tool result lifecycle", "工具结果生命周期")}</h2><span class="muted">${live.closed ? tr("Closed", "已结束") : tr("Open capture", "采集中")} · ${live.unseen} ${tr("unseen", "未进入请求")} · ${live.pending_usage} ${tr("pending usage", "待回传用量")}</span></div><div class="events">${rows.join("")}</div>`;
+        panel.onclick = (e) => {
+          const b = e.target.closest("button[data-go]");
+          if (b) jump(b.dataset.go);
+        };
+      }
+      function replayView() {
+        const box = $("replay"),
+          rep = r.replay;
+        box.hidden = !rep;
+        if (!rep) return;
+        const h = rep.traces[active().id], m = h.summary;
+        lifecycleView(h.lifecycle);
+        behaviorView(r.detection?.traces[active().id]);
+        const unit =
+          rep.tokenizer === "bytes" ? tr("UTF-8 bytes / 4 estimate", "UTF-8 字节数 / 4 粗估") : "o200k_base";
+        if (s.counted && canSplitInput) {
+          const buckets = usageBuckets();
+          const headline = observed
+            ? tr("Tool text in request inputs", "请求中出现的工具文本")
+            : tr("Estimated input composition", "推算的输入构成");
+          document.querySelector(".breakdown").innerHTML =
+            `<div class="row"><h2>${headline}</h2><span class="muted">${unit} · ${tr("all traces", "全部调用链")}</span></div>
+    <div class="bar">${buckets
+      .filter((b) => b[2])
+      .map(([k, l, n]) => `<div class="${k}" style="flex:${n}" title="${l} · ${fmt(n)}"></div>`)
+      .join("")}</div>
+    <div class="legend">${buckets.map(([k, l, n]) => `<div><div class="key"><i class="${k}"></i>${l}</div><strong>${fmt(n)}</strong></div>`).join("")}</div>`;
+        }
+        const width = pageWidth();
+        const picker =
+          r.traces.length < 2
+            ? ""
+            : `<select id="rpTrace" aria-label="${tr("Inspect a trace", "检查调用链")}">${r.traces.map((t, i) => `<option value="${i}" ${traceIndex === i ? "selected" : ""}>${tr("Trace", "调用链")} ${i + 1} · ${fmt(rep.traces[t.id].summary.repeat_tokens)} ${tr("repeated", "重复")}</option>`).join("")}</select>`;
+        const count = h.requests.length;
+        pageStart = Math.max(0, Math.min(pageStart, Math.max(0, count - 1)));
+        const visible = h.requests.slice(pageStart, pageStart + width);
+        const pages =
+          count > width
+            ? `<div class="rpnav"><button id="prev" aria-label="${tr("Earlier requests", "更早的请求")}" ${pageStart === 0 ? "disabled" : ""}>‹</button>${pageStart + 1}–${pageStart + visible.length} / ${count}<button id="next" aria-label="${tr("Later requests", "稍后的请求")}" ${pageStart + width >= count ? "disabled" : ""}>›</button></div>`
+            : "";
+        const lines = h.results
+          .map((item, i) => {
+            const ranges = item.ranges.map(([a, b]) => (a === b ? a : a + "–" + b)).join(", ");
+            const cells = visible
+              .map((c) => {
+                const n = c.number;
+                const present = item.ranges.some(([a, b]) => a <= n && n <= b);
+                const first = n === item.ranges[0]?.[0];
+                const title =
+                  "#" + n + " · " + (present ? fmt(item.tokens) + " " + tr("tokens", "个 token") : "—");
+                return `<button data-req="${c.span}" class="${present ? (first ? "new" : "prev") : ""}" aria-label="${esc(item.name)} · ${title}" title="${title}"></button>`;
+              })
+              .join("");
+            const title = esc(item.name) + " · " + tr("calls ", "调用 ") + ranges;
+            return `<div class="rprow" data-result="${i}"><button class="jumplink" title="${title}" data-tool="${item.tool}">${esc(item.name)} <span class="rpmini">#${parseInt(item.tool, 16)}${item.version ? ".v" + item.version : ""}</span></button><div class="rpcells">${cells}</div><span>${fmt(item.tokens)}</span><span>${fmt(item.repeat_calls)}</span><span class="attr">${fmt(item.repeat_tokens)}</span></div>`;
+          })
+          .join("");
+        const headings = `<div class="rprow headline"><span>${tr("Tool result", "工具结果")}</span><div class="rpcells">${visible.map((c) => "<span>" + c.number + "</span>").join("")}</div><span>${tr("Size", "单次")}</span><span>${tr("Repeats", "重复次数")}</span><span>${tr("Repeated", "重复量")}</span></div>`;
+        const foot = observed
+          ? tr(
+              "Matched by tool ID and identical text within each session. Counts cover text only.",
+              "在会话内匹配同一工具 ID 和完全相同的文本。仅统计文本。",
+            )
+          : tr(
+              "Estimated from transcript order until a reset or input shrink. Actual request contents are unknown.",
+              "根据会话顺序推算至重置或输入缩短。无法从会话日志确认实际请求内容。",
+            );
+        const warnings =
+          m.partial_results + m.unsupported_results + m.excluded_calls
+            ? `<p class="warn alert">${tr("Excluded calls", "排除调用")} ${m.excluded_calls} · ${tr("Partial results", "部分统计")} ${m.partial_results} · ${tr("Unsupported", "无法计量")} ${m.unsupported_results}</p>`
+            : "";
+        const max = Math.max(
+          256,
+          h.results.reduce((x, item) => Math.max(x, item.tokens), 0),
+        );
+        limit = Math.min(limit, max);
+        box.innerHTML = `<article class="card">
+ <div class="row"><h2>${tr("Tool results across calls", "工具结果在后续调用中的复用")}</h2><span class="tag ${observed ? "response" : "warn"}">${observed ? tr("Matched in requests", "请求中已观测") : tr("Inferred retention", "推算保留")}</span></div>
+ <div class="rplegend"><strong class="rpcount">${fmt(m.repeat_tokens)}</strong><span class="muted">${tr("repeated input tokens", "重复输入 token")}</span>
+ <span class="key"><i class="fresh"></i>${tr("First", "首次")}</span>
+ <span class="key"><i class="repeated"></i>${tr("Repeat", "重复")}</span>
+ ${picker}${pages}</div>
+ <div class="rpgrid">${lines ? headings + lines : "<p>" + tr("No measurable tool text in this trace.", "本链没有可计量的工具文本。") + "</p>"}</div>
+ <p>${foot} · ${unit} · ${tr("Trace", "调用链")} ${traceIndex + 1}</p>${warnings}
+ </article>
+ <article class="card sim">
+ <h3>${tr("What if results were shorter?", "缩短工具结果会怎样？")}</h3>
+ <div class="row"><label for="cap" class="muted">${tr("Token cap per result", "单份结果长度上限")}</label><span class="limit" id="limit"></span></div>
+ <input type="range" id="cap" min="0" max="${max}" value="${limit}">
+ <output for="cap" id="reduction"></output><p class="caption">${tr("fewer repeated tokens at fixed call counts", "按原调用次数推算可减少的重复 token")}</p>
+ <hr><p>${tr("Uncached repeats before cap", "调整前未命中读取缓存的重复量")}</p>
+ <strong class="range">${fmt(m.uncached_min)} – ${fmt(m.uncached_max)}</strong>
+ <p>${tr("Bounds use request-level cache counts. Changing context can alter cache hits and model behavior.", "区间来自请求级缓存数。改变上下文会影响缓存命中和模型行为。")}</p>
+ </article>`;
+        function simulate() {
+          limit = Number($("cap").value);
+          $("limit").textContent = fmt(limit);
+          const fewer = h.results.reduce(
+            (sum, item) => sum + Math.max(0, item.tokens - limit) * item.repeat_calls,
+            0,
+          );
+          $("reduction").textContent = fmt(fewer);
+        }
+        $("cap").oninput = simulate;
+        if ($("rpTrace"))
+          $("rpTrace").onchange = (e) => {
+            traceIndex = Number(e.target.value);
+            reset();
+          };
+        simulate();
+        if (pages) {
+          $("prev").onclick = () => {
+            pageStart = Math.max(0, pageStart - width);
+            replayView();
+          };
+          $("next").onclick = () => {
+            pageStart += width;
+            replayView();
+          };
+        }
+        box.onclick = (e) => {
+          const btn = e.target.closest("[data-req],[data-tool]");
+          if (btn) jump(btn.dataset.req || btn.dataset.tool);
+        };
+      }
+      function replayDetail(x) {
+        if (!r.replay) return "";
+        const h = r.replay.traces[active().id];
+        const req = h.requests.find((q) => q.span === x.id);
+        if (req) return requestBreakdown(h, req);
+        return h.results
+          .filter((y) => y.tool === x.id)
+          .map(
+            (y) =>
+              `<div class="rpfocus">${fmt(y.tokens)} × ${fmt(y.repeat_calls)} ${tr("repeats", "次重复")} = ${fmt(y.repeat_tokens)}<br>${tr("Calls", "调用序号")} ${y.ranges.map(([a, b]) => (a === b ? a : a + "–" + b)).join(", ") || "—"}</div>`,
+          )
+          .join("");
+      }
+
+      function choose(id, scroll = false) {
+        selected = lookup(id);
+        document
+          .querySelectorAll("#rows tr[data-id]")
+          .forEach((el) => el.classList.toggle("selected", el.dataset.id === id));
+        details();
+        if (scroll && matchMedia("(max-width:970px)").matches) reveal($("detail"));
+      }
+      function jump(id) {
+        folded.clear();
+        mode = "all";
+        $("query").value = "";
+        selected = lookup(id);
+        draw();
+        showSelection();
+      }
+      function showSelection() {
+        const row = $("rows").querySelector(".selected");
+        if (row) row.scrollIntoView({ block: "center" });
+        reveal(matchMedia("(max-width:970px)").matches ? $("detail") : $("chain"));
+      }
+      function details() {
+        const x = selected;
+        const statrow = (key, n, style = "") =>
+          `<div class="row statrow ${style}"><span>${key}</span><strong>${fmt(n)}</strong></div>`;
+        const target = lookup(x.target);
+        const jumpTo = target
+          ? `<button class="link" id="jump">${tr("Counted in", "计入")} ${esc(target.name)} ${icon("next")}</button>`
+          : "";
+        const text = [...new Set([x.decision, ...x.issues, ...(x.copies ? ["delivery"] : [])])]
+          .map((k) => explain(k))
+          .join(" ");
+        $("detail").innerHTML = `<div class="row"><h3>${tr("Span detail", "节点详情")}</h3>${badge(x)}</div>
+ <h2>${esc(x.name)}</h2><div class="traceid">${x.id} · ${x.duration_ms == null ? "—" : fmt(x.duration_ms) + " ms"}</div>
+ <button class="link" id="toRow">${tr("Show selected row", "返回选中的调用")}</button>
+ <div class="explain ${x.issues.length ? "warn" : x.target ? "response" : ""}">${text}${jumpTo}</div>
+ ${replayDetail(x)}
+ ${statrow(tr("Reported incl. copies", "原始合计（含副本）"), x.raw)}
+ ${statrow(tr("Overlap", "扣除重复上报"), x.overlap ? -x.overlap : 0)}
+ ${x.pending ? statrow(tr("Pending", "待核用量"), -x.pending) : ""}
+ ${statrow(tr("Counted here", "本节点计入"), x.counted, "own")}
+ <hr><h3>${tr("Per record", "单条记录")}</h3>
+ ${x.total !== null ? statrow(tr("Declared total", "上报总量"), x.total) : ""}
+ ${statrow(tr("Input tokens", "输入 token"), x.input)}
+ ${statrow(tr("Cache read", "读取缓存"), x.cache_read, "sub")}
+ ${x.cache_write !== null ? statrow(tr("Cache write", "写入缓存"), x.cache_write, "sub") : ""}
+ ${statrow(tr("Output tokens", "输出 token"), x.output)}
+ ${statrow(tr("Reasoning", "推理"), x.reasoning, "sub")}
+ <hr>${statrow(tr("Counted in subtree", "分支计入合计"), x.tree_input + x.tree_output)}
+ ${statrow(tr("Model calls in subtree", "分支模型调用"), x.tree_calls)}`;
+        $("toRow").onclick = () => {
+          const row = $("rows").querySelector(".selected");
+          row?.scrollIntoView({ block: "center" });
+          row?.querySelector(".label").focus({ preventScroll: true });
+        };
+        if (target) $("jump").onclick = () => jump(target.id);
+      }
+      function draw() {
+        const spans = all(),
+          q = $("query").value.toLowerCase().trim();
+        const filters = [
+          ["all", tr("All", "全部"), () => true],
+          ["overlap", tr("Overlap", "重复上报"), (x) => x.overlap > 0],
+          ["review", tr("Review", "待复核"), (x) => x.issues.length],
+        ];
+        $("filters").innerHTML = filters
+          .map(
+            ([id, label, test]) =>
+              `<button data-mode="${id}" aria-pressed="${mode === id}">${label}<small>${spans.filter(test).length}</small></button>`,
+          )
+          .join("");
+        const test = filters.find(([id]) => id === mode)[2];
+        const last = spans.reduce((end, x) => Math.max(end, x.offset_ms + x.duration_ms), 0);
+        const elapsed = last > 0 ? (last >= 1000 ? fmt(last / 1000) + "s" : fmt(last) + "ms") : "";
+        const calls = new Map((r.replay?.traces[active().id].requests || []).map((c) => [c.span, c]));
+        const axis = calls.size
+          ? tr("Tool text / input", "工具文本占输入")
+          : tr("Timeline", "时间轴") + "   " + elapsed;
+        $("columns").innerHTML =
+          `<tr>${[tr("Span", "调用节点"), axis, tr("Own", "自身"), tr("Subtree", "分支"), tr("Decision", "判定")].map((label) => `<th>${label}</th>`).join("")}</tr>`;
+        const filtered = mode !== "all" || q;
+        let hidden = Infinity;
+        const html = [];
+        let currentVisible = false,
+          first;
+        for (const [idx, x] of spans.entries()) {
+          if (!filtered && x.depth > hidden) continue;
+          const parent = spans[idx + 1]?.depth > x.depth;
+          hidden = folded.has(x.id) ? x.depth : Infinity;
+          if (!test(x) || !(x.name + " " + x.operation + " " + x.id).toLowerCase().includes(q)) continue;
+          if (!first) first = x;
+          if (selected?.id === x.id) currentVisible = true;
+          const type =
+            x.operation === "execute_tool"
+              ? "tool"
+              : parent || ["chain", "invoke_agent", "invoke_workflow"].includes(x.operation)
+                ? "parent"
+                : "model";
+          const pad =
+            Math.min(x.depth, matchMedia("(max-width:730px)").matches ? 2 : 5) *
+            (matchMedia("(max-width:730px)").matches ? 9 : 18);
+          const line = x.depth ? `<i class="indent" style="left:${pad - 4}px"></i>` : "";
+          const caret =
+            parent && !filtered
+              ? `<button class="fold" aria-expanded="${!folded.has(x.id)}" aria-label="${tr("Toggle children", "展开或折叠子节点")}" data-fold="${x.id}">${icon("next")}</button>`
+              : '<span class="fold"></span>';
+          const c = calls.get(x.id);
+          const timeline =
+            c && c.input
+              ? `<div class="timeline" title="#${c.number} · ${fmt(c.first_tokens + c.repeat_tokens)} / ${fmt(c.input)}"><i style="min-width:0;background:#3caf9d;width:${(100 * c.first_tokens) / c.input}%"></i><i style="min-width:0;left:${(100 * c.first_tokens) / c.input}%;width:${(100 * c.repeat_tokens) / c.input}%"></i></div>`
+              : x.duration_ms != null && last
+                ? `<div class="timeline" title="${fmt(x.offset_ms)}ms · ${fmt(x.duration_ms)}ms"><i class="${decision(x)}" style="left:${(x.offset_ms * 100) / last}%;width:${(x.duration_ms * 100) / last}%"></i></div>`
+                : "—";
+          html.push(`<tr data-id="${x.id}"><td><div class="name" style="padding-left:${pad}px">${line}${caret}
+  <span class="ico ${type}">${icon(type)}</span><button class="label" title="${esc(x.name)} · ${x.id}">${esc(x.name)}${c ? " #" + c.number : x.operation === "execute_tool" && r.replay ? " #" + parseInt(x.id, 16) : ""}</button></div></td>
+  <td>${timeline}</td><td class="num ${x.counted ? "strong" : "dim"}">${fmt(x.counted)}</td>
+  <td class="num">${fmt(x.tree_input + x.tree_output)}</td><td>${badge(x)}</td></tr>`);
+        }
+        $("rows").innerHTML =
+          html.join("") ||
+          `<tr><td colspan="5" class="empty">${tr("No matching spans", "没有符合条件的节点")}</td></tr>`;
+        $("totals").textContent =
+          tr("Trace total", "本链合计") +
+          "   " +
+          fmt(active().summary.input) +
+          " " +
+          tr("input", "输入") +
+          "  ·  " +
+          fmt(active().summary.output) +
+          " " +
+          tr("output", "输出");
+        $("expand").textContent = tr("Reset view", "重置视图");
+        if (first) choose(currentVisible ? selected.id : first.id);
+        else
+          $("detail").innerHTML =
+            `<p class="muted">${tr("Reset filters to inspect a span.", "重置筛选即可查看节点详情。")}</p>`;
+      }
+      function renderHeader() {
+        document.documentElement.lang = zh ? "zh-CN" : "en";
+        $("lang").textContent = tr("中文", "English");
+        $("local").textContent = showcase ? tr("Synthetic demo", "合成示例") : tr("Offline report", "离线报告");
+        if (showcase) {
+          showcase.ariaLabel = tr("Examples", "示例");
+          for (const link of showcase.querySelectorAll("[data-page]")) {
+            link.href = link.dataset.page + "?lang=" + tr("en", "zh");
+            link.textContent = tr(link.dataset.en, link.dataset.zh);
+          }
+        }
+        $("download").title = tr("Export JSON", "导出 JSON");
+        $("download").setAttribute("aria-label", $("download").title);
+        $("download").innerHTML = icon("down") + tr("Export JSON", "导出 JSON");
+        $("footer").innerHTML =
+          "<span>" +
+          tr(
+            "Observed usage only. Cache and reasoning are included in the totals.",
+            "仅统计已观测用量。缓存和推理均已包含在相应总量内。",
+          ) +
+          "</span><span>SpanCensus</span>";
+        updateTabs();
+      }
+      function renderDetails() {
+        $("title").textContent = tr("Call tree", "调用链");
+        $("traces").innerHTML =
+          r.traces.length === 1
+            ? `<span class="traceid" title="${active().id}">${traceName(active())}</span>`
+            : `<select id="pick" aria-label="${tr("Select trace", "选择调用链")}">${r.traces.map((t, i) => `<option value="${i}" ${i === traceIndex ? "selected" : ""}>${optionText(t, i)}</option>`).join("")}</select>`;
+        if ($("pick"))
+          $("pick").onchange = (event) => {
+            traceIndex = Number(event.target.value);
+            reset();
+          };
+        $("glass").innerHTML = icon("search");
+        $("query").placeholder = tr("Find span or ID", "搜索名称或 ID");
+        $("query").setAttribute("aria-label", $("query").placeholder);
+        overview();
+        replayView();
+        draw();
+      }
+      function reset({ start = 0, filter = "all", id } = {}) {
+        pageStart = start;
+        folded.clear();
+        mode = filter;
+        $("query").value = "";
+        selected =
+          (id && lookup(id)) ||
+          all().find((x) => x.issues.length) ||
+          all().find((x) => x.target) ||
+          all().find((x) => x.counted) ||
+          all()[0];
+        renderDetails();
+      }
+      $("rows").onclick = (e) => {
+        const el = e.target.closest("[data-fold]");
+        if (el) {
+          const id = el.dataset.fold;
+          if (folded.has(id)) folded.delete(id);
+          else folded.add(id);
+          selected = lookup(id);
+          draw();
+          document.querySelector('[data-fold="' + id + '"]')?.focus();
+          return;
+        }
+        const row = e.target.closest("[data-id]");
+        if (row) choose(row.dataset.id, true);
+      };
+      $("filters").onclick = (e) => {
+        const el = e.target.closest("button");
+        if (el) {
+          mode = el.dataset.mode;
+          draw();
+        }
+      };
+      $("query").oninput = draw;
+      $("expand").onclick = () => reset();
+      $("lang").onclick = () => {
+        zh = !zh;
+        renderHeader();
+        briefView();
+        if (selected) renderDetails();
+      };
+      $("download").onclick = () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: "application/json" }));
+        a.download = "spancensus.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+      // Both views use the audit payload. The overview spans the entire run. Every
+// link carries its trace index because different traces can reuse local IDs.
+Object.assign(icons, {
+  card: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15v-3m5 3V8m5 7v-5"/>',
+  overview:
+    '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
+  ledger: '<path d="M9 5h12M9 12h12M9 19h12"/><path d="M3 5h1M3 12h1M3 19h1" stroke-width="3"/>',
+  arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7v.4"/>',
+  aim: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M1 12h3M20 12h3M12 1v3M12 20v3"/>',
+  echo: '<path d="m16 2 4 4-4 4M4 11V9a3 3 0 0 1 3-3h13M8 22l-4-4 4-4m12-1v2a3 3 0 0 1-3 3H4"/>',
+  chart: '<path d="M4 20v-6M10 20V5M16 20v-9M22 20V3" stroke-width="3"/>',
+});
+
+const replay = r.replay,
+  measure = replay?.summary,
+  observed = replay?.mode === "observed";
+const canSplitInput =
+  measure &&
+  s.input >= measure.first_tokens + measure.repeat_tokens &&
+  !s.pending &&
+  !s.review &&
+  !s.overlap;
+const incomplete =
+  measure && (measure.excluded_calls || measure.partial_results || measure.unsupported_results);
+const pct = (n, total) => {
+  if (!total) return "—";
+  const value = (100 * n) / total;
+  if (value > 0 && value < 0.1) return "<0.1%";
+  if (n < total && value >= 99.95) return ">99.9%";
+  return Number(value.toFixed(1)) + "%";
+};
+const movement = (n) => (n ? (n > 0 ? "增加 " : "减少 ") + fmt(Math.abs(n)) : "不变");
+const showTrace = (i) => (r.traces.length > 1 ? tr("Trace ", "链 ") + (i + 1) + " · " : "");
+const localId = (x) => "#" + parseInt(x.tool, 16) + (x.version ? ".v" + x.version : "");
+const labelFor = (x) =>
+  x.name && x.name !== "execute_tool" ? esc(x.name) : tr("Tool result", "工具结果");
+const historyAt = (i) => replay?.traces[r.traces[i].id];
+
+function rankEvidence() {
+  const calls = [],
+    repeats = [],
+    overlaps = [],
+    reviews = [];
+  let loop, repeated, miss, streak;
+  r.traces.forEach((t, i) => {
+    const history = historyAt(i);
+    const requests = new Map(history?.requests.map((q) => [q.span, q.number]));
+    for (const x of t.spans) {
+      const entry = { i, x, number: requests.get(x.id) };
+      if (x.decision === "counted") calls.push(entry);
+      if (x.overlap) overlaps.push(entry);
+      if (x.issues.length) reviews.push(entry);
+    }
+    history?.results.forEach((x, index) => {
+      if (x.repeat_tokens) repeats.push({ i, x, index });
+    });
+    for (const f of r.detection?.traces[t.id]?.findings || []) {
+      if (f.kind === "loop" && (!loop || f.length > loop.f.length)) loop = { i, f };
+      if (f.kind === "search_streak" && (!streak || f.length > streak.f.length)) streak = { i, f };
+      if (f.kind === "repeated_read") repeated ??= { i, f };
+      if (f.kind === "empty_search" && f.previous) miss ??= { i, f };
+    }
+  });
+  function top(rows, key) {
+    return rows.sort((a, b) => b.x[key] - a.x[key]).slice(0, 5);
+  }
+  return {
+    calls: top(calls, "counted"),
+    repeats: top(repeats, "repeat_tokens"),
+    overlaps: top(overlaps, "overlap"),
+    reviews: top(reviews, "pending"),
+    pattern: loop || streak || repeated || miss,
+  };
+}
+const ranked = rankEvidence();
+const provisional = !s.calls || s.review || b?.review || (b && !b.calls);
+const highlightRepeat =
+  canSplitInput &&
+  !incomplete &&
+  !ranked.pattern &&
+  s.input >= s.output &&
+  ranked.repeats[0]?.x.repeat_calls > 1;
+
+function updateTabs() {
+  document.title = tr("Token usage", "Token 用量分析") + " · SpanCensus";
+  $("views").ariaLabel = tr("Report view", "报告视图");
+  $("briefBtn").innerHTML = icon("overview") + tr("Overview", "用量解读");
+  $("fullBtn").innerHTML = icon("ledger") + tr("Detailed report", "详细报告");
+}
+function reveal(node) {
+  node.tabIndex = -1;
+  node.focus({ preventScroll: true });
+  node.scrollIntoView({ block: "start" });
+}
+let returnButton,
+  returnY = 0;
+function openView(full) {
+  if (full && !$("brief").hidden) {
+    returnY = scrollY;
+    returnButton = $("brief").contains(document.activeElement) ? document.activeElement : null;
+  }
+  $("brief").hidden = full;
+  $("full").hidden = !full;
+  $("briefBtn").setAttribute("aria-pressed", !full);
+  $("fullBtn").setAttribute("aria-pressed", full);
+  window.scrollTo(0, full ? 0 : returnY);
+  if (!full && returnButton?.isConnected) returnButton.focus({ preventScroll: true });
+}
+$("briefBtn").onclick = () => openView(false);
+$("fullBtn").onclick = () => {
+  openView(true);
+  // Do not construct thousands of table rows until the detailed view is requested.
+  if (!selected) reset();
+};
+
+function inspect(target) {
+  openView(true);
+  if (target === "overview" || target.group) {
+    if (!selected) reset();
+    if (target.group) {
+      const box = $("overview").querySelector(".groups");
+      box.open = true;
+      box.querySelector(".located")?.classList.remove("located");
+      const row = box.querySelector('[data-group="' + r.changes.indexOf(target.group) + '"]');
+      row.classList.add("located");
+      reveal(row);
+    }
+    return;
+  }
+  traceIndex = target.i;
+  if (target.f) {
+    reset({ id: target.f.tool });
+    const panel = $("behavior");
+    panel.querySelector('[data-rule="' + target.f.kind + '"]').click();
+    const row = panel.querySelector('[data-finding="' + target.f.tool + '"]');
+    row.classList.add("located");
+    row.scrollIntoView({ block: "center" });
+    reveal(panel);
+  } else if (target.index !== undefined) {
+    const first = target.inCall || target.x.ranges[0][0];
+    const width = pageWidth();
+    reset({ start: Math.floor((first - 1) / width) * width, id: target.x.tool });
+    const row = $("replay").querySelector('[data-result="' + target.index + '"]');
+    row.classList.add("located");
+    row.scrollIntoView({ block: "center" });
+    const ranges = target.x.ranges.map(([a, b]) => (a === b ? a : a + "–" + b)).join(", ");
+    if (target.inCall) {
+      const cell = row.querySelectorAll("[data-req]")[target.inCall - 1 - pageStart];
+      cell?.classList.add("currentCell");
+    }
+    const evidence = document.createElement("div");
+    evidence.className = "found";
+    const name = labelFor(target.x);
+    evidence.innerHTML = `<b>${name} · ${tr("Result ID ", "结果编号 ")}${localId(target.x)}</b>　${
+      observed ? tr("In calls ", "出现于第 ") : tr("Inferred in calls ", "推算出现于第 ")
+    }${ranges}${tr(". ", " 次调用。")}${fmt(target.x.tokens)} × ${fmt(target.x.repeat_calls)} ${tr(
+      target.x.repeat_calls === 1 ? "repeat" : "repeats",
+      "次重复",
+    )} ≈ ${fmt(target.x.repeat_tokens)} Token${tr(
+      ". Select a cell to inspect a call.",
+      "。点选色块查看该次调用。",
+    )}`;
+    $("replay").querySelector(".rpgrid").before(evidence);
+    reveal($("replay"));
+  } else {
+    reset({ id: target.x.id, filter: target.filter });
+    showSelection();
+  }
+}
+
+function scope() {
+  const source =
+    {
+      requests: tr("Request snapshots", "请求快照"),
+      live: tr("Live capture", "实时采集记录"),
+      codex: tr("Codex transcript", "Codex 会话日志"),
+      claude: tr("Claude Code transcript", "Claude Code 会话日志"),
+    }[r.session?.source] || tr("Trace export", "调用链导出记录");
+  return [
+    demo ? tr("Synthetic example", "合成示例") : source,
+    stat(s.calls, "call", "calls", "次调用"),
+    ...(r.traces.length > 1 ? [stat(r.traces.length, "trace", "traces", "条调用链")] : []),
+  ].join("　·　");
+}
+
+// Keep accounting corrections and estimated tool text on separate denominators.
+function takeaway() {
+  if (!s.calls)
+    return [
+      tr("No model usage can be confirmed", "目前无法确认模型用了多少 Token"),
+      tr(
+        "This file has no model calls with both input and output counts. A zero here does not mean the task was free.",
+        "文件里没有可核对输入和输出用量的模型调用。缺少记录时，不能把用量当成零。",
+      ),
+    ];
+  const io = tr(
+    `The model read ${fmt(s.input)} tokens and generated ${fmt(s.output)}. `,
+    `模型共读入 ${fmt(s.input)} 个 Token，生成 ${fmt(s.output)} 个。`,
+  );
+  if (s.review || b?.review || (b && !b.calls))
+    return [
+      tr("Check the records before comparing usage", "先核对记录，再判断用量"),
+      io +
+        tr(
+          "These figures include only counted calls. Some records need review.",
+          "这里只汇总了已计入的调用，仍有记录需要复核。",
+        ),
+    ];
+  if (b) {
+    const change =
+      d.counted === 0
+        ? tr("Counted usage is unchanged", "核对后，两次用量相同")
+        : tr(
+            `Counted usage ${d.counted > 0 ? "rose" : "fell"} by ${fmt(Math.abs(d.counted))} tokens`,
+            `核对后，用量${d.counted > 0 ? "增加" : "减少"}了 ${fmt(Math.abs(d.counted))} 个 Token`,
+          );
+    const compare = tr(
+      `Counted usage went from ${fmt(b.counted)} to ${fmt(s.counted)}. `,
+      `计入用量从 ${fmt(b.counted)} 变为 ${fmt(s.counted)}。`,
+    );
+    const raw = tr(
+      `This run reported ${fmt(s.raw)} tokens, including ${fmt(s.overlap)} counted more than once. `,
+      `本次记录相加是 ${fmt(s.raw)}，其中 ${fmt(s.overlap)} 来自重复上报。`,
+    );
+    return [
+      change,
+      (s.overlap ? raw : "") +
+        compare +
+        tr(
+          `Input ${signed(d.input)}, output ${signed(d.output)}.`,
+          `输入${movement(d.input)}，输出${movement(d.output)}。`,
+        ),
+    ];
+  }
+  if (s.overlap)
+    return [
+      tr(
+        `${fmt(s.overlap)} tokens were reported more than once`,
+        `有 ${fmt(s.overlap)} 个 Token 被重复上报`,
+      ),
+      tr(
+        `The records add up to ${fmt(s.raw)}. Counting each call once leaves ${fmt(s.counted)}. `,
+        `记录直接相加是 ${fmt(s.raw)}，每次调用只计一次后为 ${fmt(s.counted)}。`,
+      ) + io,
+    ];
+  if (!s.counted) return [tr("Recorded calls show zero tokens", "已记录的调用用量为零"), io];
+  if (highlightRepeat && observed) {
+    const share = pct(measure.repeat_tokens, s.input);
+    return [
+      tr(
+        `Reused tool results made up about ${share} of input`,
+        `约 ${share} 的输入是重复发送的结果`,
+      ),
+      tr(
+        `Of ${fmt(s.input)} input tokens, about ${fmt(measure.repeat_tokens)} came from tool results sent again. The model generated ${fmt(s.output)} tokens.`,
+        `输入共 ${fmt(s.input)} 个 Token，其中约 ${fmt(measure.repeat_tokens)} 个来自反复发送的工具结果。模型生成了 ${fmt(s.output)} 个 Token。`,
+      ),
+    ];
+  }
+  const input = s.input >= s.output;
+  const share = pct(input ? s.input : s.output, s.counted);
+  const title = input
+    ? tr(`Input accounts for ${share} of usage`, `${share} 的用量来自模型读入的内容`)
+    : tr(`Output accounts for ${share} of usage`, `${share} 的用量来自模型生成的内容`);
+  let note = "";
+  if (canSplitInput && !incomplete && measure.repeat_tokens) {
+    const value = fmt(measure.repeat_tokens),
+      part = pct(measure.repeat_tokens, s.input);
+    const intro = observed
+      ? tr("About", "输入中约有")
+      : tr("The transcript suggests about", "按会话顺序推算，输入中约有");
+    note = tr(
+      `${intro} ${value} tokens (${part} of input) came from repeated tool results.`,
+      `${intro} ${value} 个 Token 来自重复发送的工具结果，占输入的 ${part}。`,
+    );
+  } else if (s.calls > 1) {
+    note = tr(
+      `That averages ${fmt(Math.round(s.counted / s.calls))} tokens per call.`,
+      `平均每次调用约用 ${fmt(Math.round(s.counted / s.calls))} 个 Token。`,
+    );
+  }
+  return [title, io + note];
+}
+
+function recommend() {
+  // Pick one place to investigate. Missing evidence takes precedence over growth,
+  // then duplicate records, repeated operations, repeated text and individual calls.
+  const { reviews, pattern, repeats, overlaps, calls } = ranked;
+  if (reviews.length) {
+    const item = reviews[0];
+    return [
+      tr(
+        `${fmt(s.review)} ${s.review === 1 ? "record needs" : "records need"} review`,
+        `有 ${fmt(s.review)} 条用量记录需要复核`,
+      ),
+      esc(explain(item.x.issues[0])),
+      tr("Check record", "定位待核记录"),
+      { ...item, filter: "review" },
+    ];
+  }
+  if (b?.review || (b && !b.calls))
+    return [
+      tr("Check the reference run", "请先检查对比任务"),
+      tr(
+        "The reference has unresolved or missing usage. A difference could come from incomplete data.",
+        "对比任务的记录不完整或有待复核项。用量差异可能来自数据缺失。",
+      ),
+      tr("See comparison", "查看对比"),
+      "overview",
+    ];
+  if (b && r.changes.length) {
+    // A decrease may outweigh an increase. Choose a group moving in the net direction.
+    const group = r.changes.find((c) => c.delta.counted * d.counted > 0) || r.changes[0];
+    const v = group.delta;
+    if (r.changes.length === 1 && v.input > 0 && !v.output && !v.calls) {
+      return [
+        tr(
+          `The entire increase came from input to ${esc(group.name)}`,
+          `新增用量全部来自 ${esc(group.name)} 的输入`,
+        ),
+        tr(
+          `Input rose from ${fmt(group.before.input)} to ${fmt(group.after.input)}. Call count and output stayed the same. Check what was added to the input.`,
+          `调用次数和输出量都没变。输入从 ${fmt(group.before.input)} 增至 ${fmt(group.after.input)} 个 Token，先检查多传了哪些内容。`,
+        ),
+        tr("Compare calls", "展开变化明细"),
+        { group },
+      ];
+    }
+    const label = tr(
+      `${esc(group.name)} changed by ${signed(v.counted)} tokens`,
+      `${esc(group.name)} 的用量变化为 ${signed(v.counted)} 个 Token`,
+    );
+    const detail = tr(
+      `Changes in input ${signed(v.input)}, output ${signed(v.output)}, calls ${signed(v.calls)}. `,
+      `输入${movement(v.input)}，输出${movement(v.output)}，调用次数${movement(v.calls)}。`,
+    );
+    return [
+      label,
+      detail +
+        (s.overlap
+          ? tr(
+              "Correcting duplicate records affects reporting only. Check what changed in this group.",
+              "重复上报只影响统计。请核查这组调用的变化。",
+            )
+          : tr("Compare similar tasks to interpret this change.", "请确认两次任务的工作量是否相近。")),
+      tr("Compare calls", "展开变化明细"),
+      { group },
+    ];
+  }
+  if (overlaps.length)
+    return [
+      tr("Check where the same usage was recorded twice", "检查同一笔用量在哪里被重复记录"),
+      tr(
+        "The extra records have already been removed from the total. Removing them at the source only changes reporting.",
+        "总用量已经扣除了重复记录。修正上报方式能让统计更准确，无法直接减少费用。",
+      ),
+      tr("Find duplicate", "定位重复上报"),
+      { ...overlaps[0], filter: "overlap" },
+    ];
+  if (pattern) {
+    const f = pattern.f;
+    if (f.kind === "loop")
+      return [
+        tr(
+          `${f.period === 1 ? "One step" : "The same " + f.period + " steps"} ran ${f.cycles} times`,
+          `相同的 ${f.period} 个步骤连续执行了 ${f.cycles} 轮`,
+        ),
+        tr(
+          "The arguments and results stayed the same. Check when the task should stop or try another approach. The token cost of this loop is unknown.",
+          "每一轮的参数和结果都一样。先检查任务何时应该停止或换一种做法。现有记录无法单独算出这段循环用了多少 Token。",
+        ),
+        tr("Find the loop", "定位循环"),
+        pattern,
+      ];
+    if (f.kind === "search_streak")
+      return [
+        tr(`${f.length} searches in a row found nothing`, `连续 ${f.length} 次搜索都没有结果`),
+        tr(
+          "Check whether the search scope or keywords should change.",
+          "先确认搜索范围和关键词是否合适。",
+        ),
+        tr("Inspect searches", "定位搜索步骤"),
+        pattern,
+      ];
+    const read = f.kind === "repeated_read";
+    return [
+      read
+        ? tr("The same read returned identical content", "再次读取时拿到了相同内容")
+        : tr("The same search found nothing again", "同样的搜索再次没有结果"),
+      read
+        ? tr(
+            "Check whether the second read still needed fresh data.",
+            "确认第二次读取时，能否直接沿用上次的结果。",
+          )
+        : tr(
+            "Check the search scope and any filters.",
+            "检查搜索范围和筛选条件，确认是否需要再次搜索。",
+          ),
+      tr("Inspect steps", "查看相关步骤"),
+      pattern,
+    ];
+  }
+  if (highlightRepeat) {
+    const item = repeats[0],
+      x = item.x,
+      name = labelFor(x),
+      n = fmt(x.repeat_calls);
+    const share = pct(x.repeat_tokens, measure.repeat_tokens);
+    const totalShare = pct(x.repeat_tokens, s.input);
+    return [
+      observed
+        ? tr(`One tool result was sent ${n} more times`, `同一份结果又发送了 ${n} 次`)
+        : tr(
+            `One result may have stayed in ${n} later requests`,
+            `同一份结果可能被后续 ${n} 次请求沿用`,
+          ),
+      tr(
+        `${name} ${localId(x)} contributed about ${fmt(x.repeat_tokens)} tokens (${share} of repeats, ${totalShare} of input). Could later calls use a summary?`,
+        `${name} ${localId(x)} 约用了 ${fmt(x.repeat_tokens)} 个 Token，占重复输入的 ${share}、全部输入的 ${totalShare}。检查后续调用能否只用摘要。`,
+      ),
+      tr("Find this result", "定位这份结果"),
+      item,
+    ];
+  }
+  if (calls.length && s.counted) {
+    const item = calls[0],
+      x = item.x;
+    const label =
+      showTrace(item.i) +
+      (item.number ? tr("Call ", "第 ") + item.number + tr("", " 次调用") : esc(x.name));
+    return [
+      tr(`${label} used ${fmt(x.counted)} tokens`, `${label} 用了 ${fmt(x.counted)} 个 Token`),
+      tr(
+        `This call accounts for ${pct(x.counted, s.counted)} of counted usage. `,
+        `这次调用占已计入用量的 ${pct(x.counted, s.counted)}。`,
+      ) +
+        (x.input >= x.output
+          ? tr(
+              "Check which earlier messages or tool results were still needed.",
+              "先检查这一步还需要哪些历史消息和工具结果。",
+            )
+          : tr(
+              "Check whether the task needed this much output.",
+              "先检查这一步是否需要生成这么多内容。",
+            )),
+      tr("Inspect call", "定位这次调用"),
+      item,
+    ];
+  }
+  return [
+    tr("Check recorded usage", "核对本次用量"),
+    tr("Check the input and output counters.", "请检查输入和输出的记录。"),
+    tr("Show details", "查看详情"),
+    "overview",
+  ];
+}
+
+function usageBuckets() {
+  return canSplitInput && !incomplete && (measure.first_tokens || measure.repeat_tokens)
+    ? [
+        [
+          "other",
+          tr("Other input", "其余输入"),
+          s.input - measure.first_tokens - measure.repeat_tokens,
+        ],
+        ["fresh", tr("First tool input", "首次发送的工具结果"), measure.first_tokens],
+        ["repeated", tr("Repeated tool input", "重复发送的工具结果"), measure.repeat_tokens],
+        ["generated", tr("Model output", "模型输出"), s.output],
+      ]
+    : [
+        ["other", tr("Model input", "模型输入"), s.input],
+        ["generated", tr("Model output", "模型输出"), s.output],
+      ];
+}
+function composition() {
+  const buckets = usageBuckets();
+  let start = 0;
+  const arcs = buckets.map(([key, , amount]) => {
+    if (!amount) return "";
+    const share = (100 * amount) / s.counted;
+    const gap = share === 100 ? 0 : Math.min(0.42, share / 4);
+    const circle = `<circle class="${key}" cx="60" cy="60" r="52" pathLength="100"
+      stroke-dasharray="${share - gap} ${100 - share + gap}" stroke-dashoffset="${-start}"/>`;
+    start += share;
+    return circle;
+  });
+  return `<div class="mix"><div class="ring">
+    <svg viewBox="0 0 120 120" aria-hidden="true" fill="none" stroke-width="11">
+      <circle cx="60" cy="60" r="52" stroke="#edf0f6"/>${arcs.join("")}
+    </svg>
+    <strong style="font-size:${Math.min(25, (116 / fmt(s.counted).length) * 1.65)}px">${s.calls ? fmt(s.counted) : "—"}</strong>
+    <span>${tr("Counted tokens", "计入的 Token")}</span>
+  </div><div class="parts">${buckets
+    .map(
+      ([key, label, n]) =>
+        `<div><span class="key"><i class="${key}"></i>${label}</span><b>${fmt(n)}</b></div>`,
+    )
+    .join("")}</div></div>`;
+}
+
+function coverage() {
+  const notes = [];
+  if (replay) {
+    if (!observed)
+      notes.push(
+        tr(
+          "The transcript does not show full requests. We assume results stay until a reset or smaller input.",
+          "会话日志看不到完整请求。这里假定旧结果一直保留到会话重置或输入缩短。",
+        ),
+      );
+    if (incomplete)
+      notes.push(
+        tr(
+          "Some calls or results could not be measured. Only measurable text is included.",
+          "部分请求或结果无法完整统计，只计算能识别的文本。",
+        ),
+      );
+    notes.push(
+      replay.tokenizer === "bytes"
+        ? tr(
+            "Tool text is estimated from UTF-8 bytes divided by four.",
+            "工具文本按 UTF-8 字节数除以 4 粗估。",
+          )
+        : tr("Tool text is measured separately with o200k_base.", "工具文本使用 o200k_base 单独分词。"),
+    );
+    if (measure.repeat_tokens)
+      notes.push(
+        tr(
+          "Repeated text is already part of input. Caching and later behavior affect any savings.",
+          "重复内容已包含在输入里。缓存和后续操作都会影响实际费用。",
+        ),
+      );
+    const m = r.detection?.summary;
+    if (m) {
+      const seen = m.read + m.search + m.lookup;
+      const total = seen + m.other + m.error;
+      if (total)
+        notes.push(
+          seen
+            ? tr(
+                `Tool behavior could be checked for ${seen} of ${total} operations.`,
+                `共记录 ${total} 次工具操作，其中 ${seen} 次可检查是否重复执行。`,
+              )
+            : tr(
+                "The available tool records cannot establish whether the same operation ran again.",
+                "现有记录无法判断工具有没有重复执行。",
+              ),
+        );
+    }
+  } else {
+    notes.push(
+      tr(
+        "This trace describes recorded usage. It cannot confirm which text was sent again.",
+        "这份调用记录可核对用量，无法确认哪些文字被反复发送。纠正重复上报只影响统计，不会直接降低费用。",
+      ),
+    );
+  }
+  return notes.join(tr(" ", ""));
+}
+
+// The audit never changes. The slider moves only later copies of one result.
+let kept = plan?.keep;
+function trial(action) {
+  const i = plan.trace_index;
+  const index = plan.result_index;
+  const x = historyAt(i).results[index];
+  const name = showTrace(i) + labelFor(x) + " " + localId(x);
+  const share = pct(x.repeat_tokens, measure.repeat_tokens);
+  const n = x.repeat_calls;
+  return `<article class="card suggestion trial">
+    <div class="target">
+      <div class="eyebrow">${icon("aim")}${tr("Try a shorter result", "试着缩短这份结果")}</div>
+      <h2>${tr(
+        `One result was sent ${n === 1 ? "once more" : n + " more times"}`,
+        `同一份结果又发给模型 ${n} 次`,
+      )}</h2>
+      <p>${tr(
+        `${name} · about ${fmt(x.tokens)} tokens per copy, ${fmt(x.repeat_tokens)} in repeats (${share} of all repeats).`,
+        `${name} · 每次约 ${fmt(x.tokens)} 个 Token，共重复输入 ${fmt(x.repeat_tokens)} 个，占全部重复输入的 ${share}。`,
+      )}</p>
+      <button class="primary" ${action({ i, index, x })}>${tr("Trace this result", "查看出现位置")}${icon("arrow")}</button>
+    </div>
+    <div class="control">
+      <label for="keep">${tr("Keep per later copy", "后续每次保留")} <strong><span id="kept"></span> ${tr("tokens", "Token")}</strong></label>
+      <input type="range" id="keep" min="0" max="${x.tokens}" value="${kept}" aria-describedby="trialHint">
+      <div class="scale"><span>0</span><span>${tr("Full length", "原长度")} · ${fmt(x.tokens)}</span></div>
+      <div class="effect"><span>${tr("Estimated reduction", "预计少输入")}</span><output id="cut" for="keep"></output><span>${tr("tokens", "Token")}</span></div>
+      <p id="trialHint">${tr("Keep the first copy and call count fixed. Retest quality and cost.", "首次保留全文，假设调用次数不变。效果和费用需复测。")}</p>
+    </div>
+    <details class="calculation">
+      <summary>${tr("Calculation and cache limits", "怎么算的？缓存有什么影响？")}</summary>
+      <p id="math"></p><p id="cacheRange"></p>
+      <p>${tr(
+        "Cache counts cover whole requests. Rerun the same tasks and compare pass rates, input and output before adopting the change.",
+        "缓存按整次请求统计，缩短结果会改变后续命中情况。请重跑相同任务，比较通过率、输入和输出再决定是否采用。",
+      )}</p>
+    </details>
+  </article>`;
+}
+
+function updateTrial() {
+  const h = historyAt(plan.trace_index);
+  const result = h.results[plan.result_index];
+  kept = Number($("keep").value);
+  const cut = result.tokens - kept;
+  const fewer = cut * result.repeat_calls;
+  $("kept").textContent = fmt(kept);
+  $("keep").setAttribute("aria-valuetext", fmt(kept) + tr(" tokens", " 个 Token"));
+  $("cut").textContent = fmt(fewer);
+  $("math").textContent = `(${fmt(result.tokens)} − ${fmt(kept)}) × ${result.repeat_calls} = ${fmt(fewer)}. ` +
+    tr("Estimated input ", "预计总输入 ") + fmt(s.input) + " → " + fmt(s.input - fewer) + ".";
+  let low = 0, high = 0;
+  for (const [start, end] of result.ranges) {
+    for (let n = Math.max(plan.first_call + 1, start); n <= end; n++) {
+      const q = h.requests[n - 1];
+      low += q.cache_read == null ? 0 : Math.max(0, cut - q.cache_read);
+      high += q.cache_read == null ? cut : Math.min(cut, q.input - q.cache_read);
+    }
+  }
+  const range = low === high ? fmt(low) : fmt(low) + "–" + fmt(high);
+  $("cacheRange").textContent = tr(
+    `Of these, ${range} tokens may have been outside cache reads in the original requests.`,
+    `其中，原请求未命中缓存的部分约为 ${range} 个 Token。`,
+  ) + (plan.unknown_cache_calls ? tr(
+    ` Cache data missing for ${plan.unknown_cache_calls} calls.`,
+    `有 ${plan.unknown_cache_calls} 次调用缺少缓存记录。`,
+  ) : "");
+}
+
+function briefView() {
+  const expanded = $("trialExtra")?.open;
+  const showingMath = $("keep")?.closest(".trial").querySelector("details").open;
+  const primaryTrial = plan?.available && !b && !ranked.pattern;
+  const definitionsOpen = $("definitions") && !$("definitions").hidden;
+  const targets = [];
+  const action = (target) => `data-entry="${targets.push(target) - 1}"`;
+  const [title, description] = takeaway();
+  const [lead, advice, button, destination] = recommend();
+  const { repeats, calls, overlaps } = ranked;
+  const signal = provisional
+    ? tr("Provisional totals", "用量待核实")
+    : !observed && measure
+      ? tr("Tool history inferred", "重复量为推算值")
+      : incomplete
+        ? tr("Partial coverage", "部分内容未计量")
+        : "";
+  const hint = demo && primaryTrial
+    ? tr(
+        `One result appeared in ${plan.repeat_calls + 1} calls. Move the slider to shorten later copies.`,
+        `同一份结果出现在 ${plan.repeat_calls + 1} 次请求中。拖动下方滑块，试着缩短后续副本。`,
+      )
+    : b
+      ? tr(
+          "Compare tasks of similar scope. Token usage alone cannot determine cost.",
+          "请对比工作量相近的任务。仅凭 Token 数不能推算实际费用。",
+        )
+      : tr(
+          "Compare a similar run to see if usage is high.",
+          "与同类任务对比，才能判断用量是否偏高。",
+        );
+
+  function ranking(entries, field, title, subtitle, glyph) {
+    if (!entries.length) return "";
+    const isCall = field === "counted",
+      isResult = field === "repeat_tokens";
+    const rows = entries.map((item) => {
+      const x = item.x,
+        maximum = entries[0].x[field] || 1;
+      const name = isResult
+        ? `${labelFor(x)} <small>${tr("ID ", "编号 ")}${localId(x)}</small>`
+        : isCall && item.number
+          ? tr(`Call ${item.number}`, `第 ${item.number} 次调用`)
+          : esc(x.name);
+      const note = isResult
+        ? tr(
+            `${fmt(x.repeat_calls)} ${x.repeat_calls === 1 ? "repeat" : "repeats"}`,
+            `重复 ${fmt(x.repeat_calls)} 次`,
+          )
+        : isCall
+          ? tr(
+              `${fmt(x.input)} in · ${fmt(x.output)} out`,
+              `输入 ${fmt(x.input)} · 输出 ${fmt(x.output)}`,
+            )
+          : badge(x);
+      const bar = (key, n) => `<i class="${key}" style="width:${(100 * n) / maximum}%"></i>`;
+      const target = field === "overlap" ? { ...item, filter: "overlap" } : item;
+      return `<button class="rank" ${action(target)}>
+        <span class="rname"><b>${showTrace(item.i)}${name}</b><span>${note}</span></span>
+        <span class="meter" aria-hidden="true">${isCall ? bar("other", x.input) + bar("generated", x.output) : bar("repeated", x[field])}</span>
+        <b>${fmt(x[field])}</b>${icon("next")}</button>`;
+    });
+    return `<article class="card ranking">
+      <div class="rankTitle">${icon(glyph)}<h2>${title}</h2></div><p>${subtitle}</p>
+      ${rows.join("")}</article>`;
+  }
+
+  const left = overlaps.length
+    ? ranking(
+        overlaps,
+        "overlap",
+        tr("Where was usage counted twice?", "哪些记录重复上报了？"),
+        tr(
+          "Overlapping tokens already removed from the total",
+          "按已扣除的 Token 数排序，点击查看判定依据",
+        ),
+        "layers",
+      )
+    : ranking(
+        repeats,
+        "repeat_tokens",
+        tr(
+          observed ? "Which results were sent again?" : "Which results may have been retained?",
+          observed ? "哪些工具结果被反复发送？" : "哪些工具结果可能被沿用？",
+        ),
+        tr(
+          "Estimated repeated tokens by result · Select a row for evidence",
+          "按重复输入量排序，点击查看各次请求中的位置",
+        ),
+        "echo",
+      );
+  const right = ranking(
+    calls,
+    "counted",
+    tr("Which calls used the most?", "哪些调用用量最高？"),
+    tr(
+      "Up to five calls by total tokens · Select a row for details",
+      "按输入和输出合计排序，点击查看明细（前 5 名）",
+    ),
+    "chart",
+  );
+  const failed = r.failed_gates?.length;
+  $("brief").innerHTML = `
+    <div class="row briefTitle"><h1>${tr("Token usage", "Token 用量分析")}</h1>
+      <div class="source">${scope()}<button id="explainFigures" aria-expanded="false" aria-controls="definitions">${icon("info")}${tr("How to read this", "怎么看这些数字")}</button></div>
+      ${provisional ? "" : `<button id="previewCard" class="btn" aria-haspopup="dialog">${icon("card")}${tr("Summary card", "摘要卡片")}</button>`}
+    </div>
+    <section class="card definitions" id="definitions" hidden>
+      <div><b>${tr("What is a token?", "Token 是什么？")}</b><p>${tr(
+        "The model breaks text into small units called tokens. Input counts what the model receives. Output counts what it generates, including reported reasoning.",
+        "模型会把文字拆成小片段，每个片段叫一个 Token。输入是模型收到的内容，输出包括回答和已计入的推理内容。",
+      )}</p></div>
+      <div><b>${tr("Why does input add up?", "为什么只问了一次，输入却很多？")}</b><p>${tr(
+        "One task can take several model calls. Each may carry earlier messages or tool results again. Other input is the remainder we cannot split further.",
+        "一个任务可能需要多次调用模型。每次都可能带上之前的对话或工具结果。除已识别的工具结果外，无法再细分的内容归入其余输入。",
+      )}</p></div>
+      <div><b>${tr("What does repeated mean?", "重复发送和重复上报有什么区别？")}</b><p>${tr(
+        "Sending an old result again counts toward input and does not establish a new tool run. Recording the same usage twice inflates the log total. A correction only changes the report.",
+        "旧结果再次发给模型会计入输入，工具未必又执行了一次。同一次调用被记录多遍会让统计虚高，核对时要扣除多报的部分。",
+      )}</p></div>
+    </section>
+    ${failed ? `<button class="warn alert" ${action("overview")}>${tr("Checks failed. Review details", "检查未通过，查看原因")} ${icon("next")}</button>` : ""}
+    <div class="overviewCards">
+    <article class="card reading">
+      <div class="finding">
+        <div class="eyebrow">${icon("layers")}${tr(b ? "Compared to baseline" : "Usage breakdown", b ? "与基线对比" : "用量构成")}
+          ${s.calls ? `<strong class="mobileTotal">· ${fmt(s.counted)} ${tr("tokens","Token")}</strong>` : ""}
+          ${signal ? `<span class="warn tag">${signal}</span>` : ""}</div>
+        <h2>${esc(title)}</h2>
+        <p>${esc(description)}</p>
+        <div class="caution">${icon("info")}${hint}</div>
+      </div>
+      ${composition()}
+    </article>
+    ${primaryTrial ? trial(action) : `<article class="card suggestion">
+      <div class="pin">${icon("aim")}</div>
+      <div><h2><span>${tr("Start here", "建议先查")}</span>${lead}</h2><p>${advice}</p></div>
+      <button class="primary" ${action(destination)}>${button}${icon("arrow")}</button>
+    </article>`}
+    ${plan?.available && !primaryTrial ? `<details id="trialExtra"><summary>${tr("Try shortening a repeated result", "试算缩短重复结果的影响")}</summary>${trial(action)}</details>` : ""}
+    </div>
+    <div class="rankings">${left}${right}</div>
+    <div class="basis"><b>${tr("Counting notes", "统计说明")}</b><p>${coverage()}</p>
+      <button ${action("overview")}>${tr("Full report", "查看详细报告")}${icon("arrow")}</button>
+    </div>`;
+  if ($("keep")) {
+    if ($("trialExtra")) $("trialExtra").open = Boolean(expanded);
+    $("keep").closest(".trial").querySelector("details").open = Boolean(showingMath);
+    $("keep").oninput = updateTrial;
+    updateTrial();
+  }
+  $("explainFigures").onclick = () => {
+    $("definitions").hidden = !$("definitions").hidden;
+    $("explainFigures").setAttribute("aria-expanded", !$("definitions").hidden);
+  };
+  if (definitionsOpen) $("explainFigures").click();
+  if ($("previewCard")) $("previewCard").onclick = showCard;
+  $("brief").onclick = (event) => {
+    const link = event.target.closest("[data-entry]");
+    if (link) inspect(targets[link.dataset.entry]);
+  };
+}
+const pageWidth = () => (matchMedia("(max-width:660px)").matches ? 8 : 12);
+
+// Link a costly request back to the exact result versions it carried.
+function requestBreakdown(history, req) {
+  const n = req.number,
+    matches = [];
+  if (req.repeat_tokens) {
+    history.results.forEach((result, index) => {
+      if (result.ranges[0]?.[0] < n && result.ranges.some(([a, b]) => a <= n && n <= b)) {
+        matches.push({ result, index });
+      }
+    });
+    matches.sort((a, b) => b.result.tokens - a.result.tokens);
+  }
+  const links = matches.map(
+    ({ result, index }) =>
+      `<button data-source="${index}" data-call="${n}">
+      <span>${labelFor(result)} · ${tr("ID ", "编号 ")}${localId(result)}</span>
+      <b>${fmt(result.tokens)}</b>${icon("next")}</button>`,
+  );
+  const hidden = matches.length - 5;
+  const hiddenAmount = matches.slice(5).reduce((total, m) => total + m.result.tokens, 0);
+  const other = req.input - req.first_tokens - req.repeat_tokens;
+  const known = req.input != null && other >= 0 && !history.summary.excluded_calls;
+  const qualifier = observed
+    ? tr("Input breakdown", "输入构成估算")
+    : tr("Inferred breakdown", "按会话推算输入构成");
+  return `<div class="rpfocus origin">
+    <b>${tr(`Call ${n}`, `第 ${n} 次调用`)} · ${qualifier}</b>
+    <p>${known ? tr("Other ", "其余 ") + fmt(other) + " · " : ""}${tr("First", "首次")} ${fmt(req.first_tokens)} · ${tr("Repeated input", "重复输入")} ${fmt(req.repeat_tokens)}</p>
+    ${
+      links.length
+        ? `<div class="sources"><strong>${tr("Repeated results", "重复输入来自哪些结果？")}</strong>
+      ${links.slice(0, 5).join("")}
+      ${hidden > 0 ? `<details><summary>${tr(`${hidden} more ${hidden === 1 ? "result" : "results"}`, `另有 ${hidden} 份结果`)} · ${fmt(hiddenAmount)} Token</summary>${links.slice(5).join("")}</details>` : ""}
+    </div>`
+        : ""
+    }
+    ${!known || incomplete ? tr("Text coverage may be incomplete.", "部分内容可能未统计。") : ""}
+  </div>`;
+}
+$("detail").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-source]");
+  if (!button) return;
+  const index = Number(button.dataset.source);
+  inspect({
+    i: traceIndex,
+    x: historyAt(traceIndex).results[index],
+    index,
+    inCall: Number(button.dataset.call),
+  });
+});
+
+      // Only aggregate numbers and translated constants may enter the card.
+// Report labels, span IDs, file paths and gate messages stay in the report.
+function cardFact() {
+  if (b) {
+    return [
+      signed(d.counted),
+      tr("Change in counted tokens", "计入用量的变化"),
+      tr(
+        `From ${fmt(b.counted)} to ${fmt(s.counted)} tokens`,
+        `从 ${fmt(b.counted)} 变为 ${fmt(s.counted)} 个 Token`,
+      ),
+    ];
+  }
+  if (s.overlap) {
+    return [
+      fmt(s.overlap),
+      tr("Duplicate tokens excluded", "已扣除的重复上报量"),
+      tr(
+        `${fmt(s.raw)} reported, ${fmt(s.counted)} counted`,
+        `上报 ${fmt(s.raw)}，核对后计入 ${fmt(s.counted)} 个 Token`,
+      ),
+      s.overlap / s.raw,
+      [s.raw, tr("reported", "上报总量")],
+    ];
+  }
+  const pattern = ranked.pattern?.f;
+  if (pattern?.kind === "loop") {
+    return [
+      tr(`${fmt(pattern.cycles)} rounds`, `${fmt(pattern.cycles)} 轮`),
+      tr(
+        pattern.period === 1
+          ? "The same step repeated"
+          : `The same ${fmt(pattern.period)} steps repeated`,
+        `相同的 ${fmt(pattern.period)} 个步骤连续执行`,
+      ),
+      tr("The cost of this loop is unknown", "无法单独核算循环的用量"),
+    ];
+  }
+  if (highlightRepeat) {
+    return [
+      pct(measure.repeat_tokens, s.input),
+      tr(
+        observed ? "of input came from reused tool results" : "of input may come from earlier results",
+        observed ? "的输入来自重复发送的工具结果" : "的输入可能来自重复发送的工具结果",
+      ),
+      tr(
+        `${observed ? "Estimated" : "Inferred"} · ${fmt(measure.repeat_tokens)} of ${fmt(s.input)} input tokens`,
+        `${observed ? "估算" : "按会话推算"} · ${fmt(measure.repeat_tokens)} / ${fmt(s.input)} 个输入 Token`,
+      ),
+      measure.repeat_tokens / s.input,
+      [measure.repeat_tokens, tr("repeat tokens", "重复输入 Token")],
+    ];
+  }
+  const input = s.input >= s.output;
+  const amount = input ? s.input : s.output;
+  if (!s.counted)
+    return ["0", tr("Counted tokens", "计入的 Token"), tr("Recorded calls only", "仅统计已记录的调用")];
+  return [
+    pct(amount, s.counted),
+    tr(
+      input ? "Share of usage from input" : "Share of usage from output",
+      input ? "输入占总用量的比例" : "输出占总用量的比例",
+    ),
+    tr("Based on counted calls", "根据已计入的调用计算"),
+    amount / s.counted,
+    [s.counted, tr("total tokens", "计入总量")],
+  ];
+}
+
+function drawCard(ctx, fact, stats, badge) {
+  const [value, label, detail, share] = fact;
+  const white = "#ffffff",
+    muted = "#c3cbe4",
+    mint = "#73efd0";
+  function text(str, x, y, size, weight, color, width, align = "left") {
+    ctx.textAlign = align;
+    ctx.fillStyle = color;
+    ctx.font = `${weight} ${size}px "Segoe UI", Arial, "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(str, x, y, width);
+  }
+  ctx.fillStyle = "#191f3c";
+  ctx.fillRect(0, 0, 1200, 630);
+  // SpanCensus mark, drawn locally so the exported PNG has no external assets.
+  ctx.fillStyle = "#7958ed";
+  ctx.beginPath();
+  ctx.roundRect(56, 44, 58, 58, 16);
+  ctx.fill();
+  ctx.lineCap = "round";
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = white;
+  ctx.beginPath();
+  for (const [x, y, len] of [
+    [72, 60, 27],
+    [72, 73, 16],
+    [81, 86, 18],
+  ]) {
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = mint;
+  ctx.beginPath();
+  ctx.arc(98, 73, 4, 0, 2 * Math.PI);
+  ctx.fill();
+  text("SpanCensus", 132, 86, 40, 700, white, 380);
+  text(
+    share == null ? badge : badge + " · " + stat(s.calls, "call", "calls", "次调用"),
+    1140,
+    83,
+    30,
+    500,
+    muted,
+    590,
+    "right",
+  );
+  text(value, 52, 265, 142, 700, mint, 730);
+  text(label, 58, 343, 43, 650, white, 742);
+  text(detail, 58, 404, 33, 450, muted, 758);
+  const ring = (radius, part, color, weight) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = weight;
+    ctx.beginPath();
+    ctx.arc(990, 280, radius, -Math.PI / 2, Math.PI * (2 * part - 0.5));
+    ctx.stroke();
+  };
+  ctx.lineCap = "butt";
+  ring(125, 1, "#53517f", 26);
+  if (share != null) ring(125, share, mint, 26);
+  else ring(125, 1, "#a698f8", 26);
+  ring(146, 1, "#4a4971", 2);
+  const [count, unit] = fact[4] || [
+    s.calls,
+    tr(s.calls === 1 ? "model call" : "model calls", "次模型调用"),
+  ];
+  text(fmt(count), 990, 289, 64, 700, white, 196, "center");
+  text(unit, 990, 333, 26, 500, muted, 192, "center");
+  ctx.fillStyle = "#4c5275";
+  ctx.fillRect(60, 465, 1080, 2);
+  stats.forEach(([title, n], i) => {
+    const x = 60 + i * 377;
+    text(title, x, 523, 29, 500, muted, 330);
+    text(fmt(n), x, 588, 53, 700, white, 333);
+  });
+}
+
+function showCard() {
+  const dialog = $("summaryCard"),
+    text = $("cardText"),
+    image = $("cardPreview");
+  const fact = cardFact();
+  const badge = demo ? tr("Synthetic example", "合成示例") : tr("Token usage", "Token 用量分析");
+  const stats = [
+    [tr("Input", "输入"), s.input],
+    [tr("Output", "输出"), s.output],
+    [tr("Total tokens", "计入总量"), s.counted],
+  ];
+  $("cardTitle").textContent = tr("Summary card", "摘要卡片");
+  $("dismissCard").ariaLabel = tr("Close", "关闭");
+  $("cardPrivacy").textContent = tr(
+    "Includes usage figures only. Review before sharing. Names, IDs and messages are omitted.",
+    "只包含用量数字和解读，已略去名称、ID 和消息内容。分享前请核对数字。",
+  );
+  text.setAttribute("aria-label", tr("Summary text", "摘要文字"));
+  text.value = [
+    "SpanCensus · " + badge,
+    (highlightRepeat && !b ? fact[0] + tr(" ", "") + fact[1] : fact[0] + " · " + fact[1]) +
+      " · " +
+      fact[2],
+    [stat(s.calls, "call", "calls", "次调用"), ...stats.map(([label, n]) => label + " " + fmt(n))].join(
+      " · ",
+    ),
+  ].join("\n");
+  $("cardStatus").textContent = "";
+  $("copyCard").textContent = tr("Copy text", "复制文字");
+  $("saveCard").textContent = tr("Save PNG", "保存 PNG");
+  $("copyCard").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(text.value);
+      $("cardStatus").textContent = tr("Copied", "已复制");
+    } catch {
+      text.focus();
+      text.select();
+      $("cardStatus").textContent = tr(
+        "Text selected. Use your device’s Copy action.",
+        "文字已选中，请使用设备的复制功能。",
+      );
+    }
+  };
+  try {
+    drawCard(image.getContext("2d"), fact, stats, badge);
+    image.hidden = $("saveCard").hidden = false;
+  } catch {
+    image.hidden = $("saveCard").hidden = true;
+    $("cardStatus").textContent = tr(
+      "Image unavailable. You can still copy the text.",
+      "此浏览器无法生成图片，可复制文字。",
+    );
+  }
+  $("saveCard").onclick = () => {
+    const link = document.createElement("a");
+    link.download = "spancensus-summary.png";
+    link.href = image.toDataURL("image/png");
+    link.click();
+  };
+  $("dismissCard").onclick = () => dialog.close();
+  dialog.showModal();
+}
+
+
+      renderHeader();
+      briefView();
+    </script>
+  </body>
+</html>
