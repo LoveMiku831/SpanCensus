@@ -50,11 +50,47 @@ The second request produces one alert at 12 repeated tokens. Use a fresh budget 
 
 Run the same tasks under the old and new policies. Keep the model, tools, test assertions and initial inputs fixed. Record one JSONL line per task per run. Use a unique opaque case key, the outcome from an independent task check, and the actual input and output totals.
 
-```json
-{"case":"parse-01","passed":true,"input":17000,"output":1080}
+These invented results illustrate why an unchanged pass rate is not enough. From the repository root (Python 3.11+, no optional packages required), create the Git-ignored `local/` directory:
+
+```sh
+mkdir -p local
 ```
 
-From a checkout, run `python -m examples.compare_runs local/before.jsonl local/after.jsonl`. This prints aggregate pass rates, token totals, regressions and recoveries. A new failure exits 1 even if another case recovered. Invalid data or unpaired tasks exit 2. Inspect each regression before shipping. To measure cost, compare actual billing and cache usage separately.
+Save the following two lines as `local/before.jsonl`:
+
+```json
+{"case":"parse-01","passed":true,"input":120,"output":30}
+{"case":"parse-02","passed":false,"input":80,"output":20}
+```
+
+Save the following two lines as `local/after.jsonl`:
+
+```json
+{"case":"parse-01","passed":false,"input":75,"output":15}
+{"case":"parse-02","passed":true,"input":70,"output":20}
+```
+
+Run the comparison, then compare the baseline with itself as a control. In a POSIX shell, `echo $?` prints the preceding command's exit status.
+
+```sh
+python -m examples.compare_runs local/before.jsonl local/after.jsonl
+echo $?
+python -m examples.compare_runs local/before.jsonl local/before.jsonl
+echo $?
+```
+
+| Expected result | Before vs. after | Before vs. before |
+|---|---:|---:|
+| Pass rate | 50% → 50% | 50% → 50% |
+| Input tokens | 200 → 145 | 200 → 200 |
+| Output tokens | 50 → 35 | 50 → 50 |
+| Total tokens | 250 → 180 | 250 → 250 |
+| Token delta | -70 | 0 |
+| Regressions | 1 | 0 |
+| Recoveries | 1 | 0 |
+| Exit status | 1 | 0 |
+
+The candidate uses 70 fewer tokens but `parse-01` regresses while `parse-02` recovers. The comparator exits 1 because there is a regression even though the aggregate pass rate is unchanged. The same-file control exits 0 because neither task changes outcome. Invalid data or unpaired tasks exit 2. Inspect each regression before shipping. To measure cost, compare actual billing and cache usage separately.
 
 ## Install or upgrade to v0.8.0
 

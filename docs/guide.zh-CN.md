@@ -50,11 +50,47 @@ with LiveTracker(on_event=budget) as tracker:
 
 用调整前后的两种方案重跑相同任务，保持模型、工具、验收条件和初始输入一致。每次运行生成一份 JSONL，每行记录一个任务的匿名编号、由独立验收得出的通过情况和实际输入输出量。
 
-```json
-{"case":"parse-01","passed":true,"input":17000,"output":1080}
+下面是两组虚构结果，用来说明仅看整体通过率是不够的。在源码仓库根目录（Python 3.11 或更高版本，无需可选依赖）创建已被 Git 忽略的 `local/` 目录：
+
+```sh
+mkdir -p local
 ```
 
-在源码仓库运行 `python -m examples.compare_runs local/before.jsonl local/after.jsonl`，查看整体通过率、Token 总量、由通过变为失败的任务数及恢复通过的任务数。即使总通过率不变，只要有任务退步，退出码就是 1。数据无效或两边任务不一致时返回 2。上线前逐项复查失败任务，费用另看实际计费和缓存记录。
+将以下两行保存为 `local/before.jsonl`：
+
+```json
+{"case":"parse-01","passed":true,"input":120,"output":30}
+{"case":"parse-02","passed":false,"input":80,"output":20}
+```
+
+将以下两行保存为 `local/after.jsonl`：
+
+```json
+{"case":"parse-01","passed":false,"input":75,"output":15}
+{"case":"parse-02","passed":true,"input":70,"output":20}
+```
+
+运行对比，再将基线与自身对比作为对照。在 POSIX shell 中，`echo $?` 会打印上一条命令的退出码。
+
+```sh
+python -m examples.compare_runs local/before.jsonl local/after.jsonl
+echo $?
+python -m examples.compare_runs local/before.jsonl local/before.jsonl
+echo $?
+```
+
+| 预期结果 | 调整前与调整后 | 调整前与自身 |
+|---|---:|---:|
+| 通过率 | 50% → 50% | 50% → 50% |
+| 输入 Token | 200 → 145 | 200 → 200 |
+| 输出 Token | 50 → 35 | 50 → 50 |
+| Token 总量 | 250 → 180 | 250 → 250 |
+| Token 差额 | -70 | 0 |
+| 退步任务数 | 1 | 0 |
+| 恢复通过任务数 | 1 | 0 |
+| 退出码 | 1 | 0 |
+
+调整后的方案少用了 70 个 Token，但 `parse-01` 由通过变为失败，`parse-02` 恢复通过。即使整体通过率不变，由于存在退步任务，对比仍返回退出码 1。同一文件与自身对比时，两个任务的通过情况都没有变化，因此返回 0。数据无效或两边任务不一致时返回 2。上线前逐项复查退步任务，费用另看实际计费和缓存记录。
 
 ## 安装或升级到 v0.8.0
 
