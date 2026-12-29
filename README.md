@@ -54,3 +54,5 @@ Check the comments, then write `I'd like to take this` to reserve a task for sev
 ## For developers
 
 [Set live alerts and compare task outcomes](docs/guide.md#test-a-shorter-result) · [Counting rules](docs/accounting.md) · [Recorded workloads](docs/validation.md) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
+
+Follow the [v0.9.0 proposal](ROADMAP.md) and its [experiment design](docs/research.md), or check [what shipped](CHANGELOG.md). The [architecture guide](docs/architecture.md) maps each finding to its code and tests. See [working agreements](AGENTS.md) for handoffs.
