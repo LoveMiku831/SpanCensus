@@ -1,0 +1,37 @@
+name: Usage question / 使用提问
+description: Ask about setup, interpreting a result or contributing. / 咨询安装、结果解读或参与贡献。
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. English and 中文 are welcome.
+        Use invented data only. Keep logs, prompts, tool output, IDs, paths, keys and full reports private.
+        请只用虚构示例，不要上传会话、截图中的隐私信息或真实报告。
+        [Report a vulnerability privately / 私下报告安全漏洞](https://github.com/LoveMiku831/SpanCensus/security/advisories/new).
+  - type: markdown
+    attributes:
+      value: |
+        To claim [an existing task](https://github.com/LoveMiku831/SpanCensus/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22%20no%3Aassignee%20-label%3Aclaimed%20-label%3Amaintainer), comment on that issue.
+        认领已有任务请直接在原任务下留言。
+  - type: textarea
+    id: question
+    attributes:
+      label: Question / 问题
+      description: What would you like to understand? Include a version if relevant. / 你想弄清哪一点？需要时请注明版本。
+    validations:
+      required: true
+  - type: textarea
+    id: attempt
+    attributes:
+      label: What have you tried? / 已尝试的方法
+      description: A demo command or guide link helps. / 可附示例命令或指南链接。
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check / 隐私检查
+      options:
+        - label: I checked the title, text and attachments for private data. / 我已确认标题、正文和附件不含隐私数据。
+          required: true

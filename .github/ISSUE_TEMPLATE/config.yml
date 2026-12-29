@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately / 私下报告安全漏洞
+    url: https://github.com/LoveMiku831/SpanCensus/security/advisories/new
+    about: Keep security details out of public issues. / 请勿公开漏洞细节。
+  - name: Choose a first task / 选择新手任务
+    url: https://github.com/LoveMiku831/SpanCensus/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee%20-label%3Aclaimed%20-label%3Amaintainer
+    about: Check recent comments and claim the existing issue. / 请先查看留言，再在原任务下认领。
