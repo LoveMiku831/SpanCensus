@@ -45,6 +45,12 @@ Codex 和 Claude Code 会话日志可以**推算**旧结果保留了多久。完
 
 **想分享结论？** 打开「摘要卡片」预览文字或 PNG。卡片略去名称、消息和 ID，数字本身也可能敏感。请妥善保管完整报告、导出文件和日志。
 
+## 参与贡献
+
+[新手任务](https://github.com/LoveMiku831/SpanCensus/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee%20-label%3Aclaimed%20-label%3Amaintainer) · [全部可认领任务](https://github.com/LoveMiku831/SpanCensus/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22%20no%3Aassignee%20-label%3Aclaimed%20-label%3Amaintainer) · [报告问题或提问](https://github.com/LoveMiku831/SpanCensus/issues/new/choose)
+
+先看任务留言，再单独回复 `我来认领`，可保留 7 天。[中文贡献指南](CONTRIBUTING.zh-CN.md)介绍了如何开始、验证和提交改动。公开示例请只用虚构数据。
+
 ## 开发者入口
 
-[实时提醒与任务效果对比](docs/guide.zh-CN.md#试算缩短一份结果) · [计量规则](docs/accounting.md) · [真实数据验证](docs/validation.md) · [参与维护](CONTRIBUTING.md) · [MIT](LICENSE)
+[实时提醒与任务效果对比](docs/guide.zh-CN.md#试算缩短一份结果) · [计量规则](docs/accounting.md) · [真实数据验证](docs/validation.md) · [参与维护](CONTRIBUTING.zh-CN.md) · [MIT](LICENSE)

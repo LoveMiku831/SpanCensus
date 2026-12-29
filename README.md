@@ -45,6 +45,12 @@ Codex and Claude Code logs support **estimates** of context retention. Complete 
 
 **Sharing a finding?** Use the summary card for a text or PNG preview without names, messages or IDs. Check whether the numbers are sensitive. Keep full reports, exports and logs private.
 
+## Contribute
+
+[Pick a first issue](https://github.com/LoveMiku831/SpanCensus/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee%20-label%3Aclaimed%20-label%3Amaintainer) · [Browse available tasks](https://github.com/LoveMiku831/SpanCensus/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22%20no%3Aassignee%20-label%3Aclaimed%20-label%3Amaintainer) · [Report a bug or ask a question](https://github.com/LoveMiku831/SpanCensus/issues/new/choose)
+
+Check the comments, then write `I'd like to take this` to reserve a task for seven days. [How to contribute](CONTRIBUTING.md) covers setup, review and safe examples. Use invented data only.
+
 ## For developers
 
 [Set live alerts and compare task outcomes](docs/guide.md#test-a-shorter-result) · [Counting rules](docs/accounting.md) · [Recorded workloads](docs/validation.md) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
