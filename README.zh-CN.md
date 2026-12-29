@@ -54,3 +54,5 @@ Codex 和 Claude Code 会话日志可以**推算**旧结果保留了多久。完
 ## 开发者入口
 
 [实时提醒与任务效果对比](docs/guide.zh-CN.md#试算缩短一份结果) · [计量规则](docs/accounting.md) · [真实数据验证](docs/validation.md) · [参与维护](CONTRIBUTING.zh-CN.md) · [MIT](LICENSE)
+
+了解 [v0.9.0 路线图草案](ROADMAP.md)和[实验方案](docs/research.md)，或查看[版本记录](CHANGELOG.md)。想追溯某项结论的代码与测试，可从[架构说明](docs/architecture.md)和[协作规则](AGENTS.md)开始。
