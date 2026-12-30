@@ -116,6 +116,42 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual(plan_replay(history, 1)["fewer_tokens"], 4)
         self.assertNotIn("sensitive", json.dumps(alerts))
 
+    def test_interleaved_conversations_keep_replay_budgets_isolated(self):
+        alerts_a, alerts_b = [], []
+        budget_a = ReplayBudget(3, alerts_a.append)
+        budget_b = ReplayBudget(6, alerts_b.append)
+        # Twelve ASCII bytes estimate to three tokens per repeated copy.
+        text = "abcdefghijkl"
+        body = {"messages": [message(text, key="synthetic-tool")]}
+        expected_a = {"request": 3, "used": 6, "limit": 3, "partial": False}
+        expected_b = {"request": 4, "used": 9, "limit": 6, "partial": False}
+
+        with LiveTracker(on_event=budget_a) as a, LiveTracker(on_event=budget_b) as b:
+            steps = [
+                (a, 0, 0),
+                (b, 0, 0),
+                (a, 3, 0),  # A reaches its limit without alerting.
+                (b, 3, 3),
+                (a, 6, 3),  # Only A crosses its limit.
+                (b, 6, 6),  # B reaches its limit without alerting.
+                (b, 6, 9),  # B crosses on its own fourth request.
+                (a, 9, 9),
+                (b, 9, 12),
+            ]
+            for tracker, used_a, used_b in steps:
+                with self.subTest(used_a=used_a, used_b=used_b):
+                    ticket = tracker.request(body)
+                    tracker.finish(ticket, {"input_tokens": 100, "output_tokens": 5})
+                    self.assertEqual((budget_a.used, budget_b.used), (used_a, used_b))
+                    self.assertEqual(budget_a.exceeded, used_a > 3)
+                    self.assertEqual(budget_b.exceeded, used_b > 6)
+                    self.assertEqual(alerts_a, [expected_a] if used_a > 3 else [])
+                    self.assertEqual(alerts_b, [expected_b] if used_b > 6 else [])
+
+        self.assertEqual(alerts_a, [expected_a])
+        self.assertEqual(alerts_b, [expected_b])
+        self.assertEqual((budget_a.used, budget_b.used), (9, 12))
+
     def test_partial_and_zero_limit(self):
         budget = ReplayBudget(0)
         with LiveTracker(on_event=budget) as live:
